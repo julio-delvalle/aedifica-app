@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 
 class CameraScreen extends StatefulWidget {
 
@@ -11,6 +13,12 @@ class CameraScreen extends StatefulWidget {
 class _CameraScreenState extends State<CameraScreen> {
   File? _image;
   final ImagePicker _picker = ImagePicker();
+  bool _isLoading = false;
+
+
+
+
+  // Funciones para tomar foto y elegir de la galería
 
   Future<void> _takePhoto() async {
     final pickedFile = await _picker.pickImage(source: ImageSource.camera);
@@ -31,6 +39,141 @@ class _CameraScreenState extends State<CameraScreen> {
       });
     }
   }
+
+  // Funcion para enviar la imagen a la API
+
+  Future<void> _sendImage() async {
+    if (_image == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No image selected')),
+      );
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      // Read the image as bytes
+      final bytes = await _image!.readAsBytes();
+
+      // Encode the image to Base64
+      String base64Image = base64Encode(bytes);
+
+      // Optional: Print the Base64 string length to verify
+      print('Base64 Image Length: ${base64Image.length}');
+
+      // Define your API key and endpoint details
+      final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
+      final workspace = 'aedifica'; // Your workspace
+      final modelVersion = '1'; // Your model version
+
+      // Construct the URI with query parameters
+      final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
+          .replace(queryParameters: {'api_key': apiKey});
+
+      // Send the POST request with application/x-www-form-urlencoded
+      final response = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: base64Image, // Sending the Base64 string as the body
+      );
+
+      // Check the response status
+      if (response.statusCode == 200) {
+        // Parse the JSON response
+        final responseData = jsonDecode(response.body);
+
+        // Handle the JSON data as needed
+        print('Success: $responseData');
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Image uploaded successfully')),
+        );
+
+        // Show the response in an alert dialog
+        _showResponseDialog(responseData);
+      } else {
+        // Handle server errors
+        print('Error: ${response.statusCode} - ${response.body}');
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to upload image')),
+        );
+      }
+    } catch (e) {
+      // Handle any exceptions
+      print('Exception: $e');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('An error occurred')),
+      );
+    } finally {
+       setState(() {
+         _isLoading = false;
+       });
+     }
+  }
+
+  void _showResponseDialog(Map<String, dynamic> responseData) {
+  // Extract relevant information from the response
+    List<dynamic> predictions = responseData['predictions'] ?? [];
+    String model = responseData['model'] ?? 'N/A';
+    String version = responseData['version'] ?? 'N/A';
+    String timestamp = responseData['timestamp'] ?? 'N/A';
+
+    // Build a string to display predictions
+    String predictionsText = predictions.isNotEmpty
+        ? predictions.map((prediction) {
+            return 'Class: ${prediction['class']}\n'
+                'Confidence: ${(prediction['confidence'] * 100).toStringAsFixed(2)}%\n'
+                'Position: (${prediction['x']}, ${prediction['y']})\n'
+                'Size: ${prediction['width']}x${prediction['height']}\n';
+          }).join('\n')
+        : 'No objects detected.';
+
+    // Construct the full message
+    String message = '''
+  Model: $model
+  Version: $version
+  Timestamp: $timestamp
+
+  Predictions:
+  $predictionsText
+  ''';
+
+    // Show the AlertDialog
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: Text('Detection Results'),
+          content: SingleChildScrollView(
+            child: Text(
+              message,
+              style: TextStyle(fontSize: 14),
+            ),
+          ),
+          actions: [
+            TextButton(
+              child: Text('OK'),
+              onPressed: () {
+                Navigator.of(context).pop(); // Close the dialog
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+
+
+
+
+
 
   @override
   Widget build(BuildContext context) {
@@ -68,7 +211,13 @@ class _CameraScreenState extends State<CameraScreen> {
                 ),
               ],
             ),
-            
+            SizedBox(height: 20), //SizedBox para separar los objetos 20px
+            _isLoading
+              ? CircularProgressIndicator()
+              : ElevatedButton(
+                  onPressed: _sendImage,
+                  child: Text('Enviar Imagen'),
+                ),
           ],
         ),
       ),
