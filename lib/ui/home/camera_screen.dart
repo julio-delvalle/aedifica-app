@@ -95,7 +95,31 @@ class _CameraScreenState extends State<CameraScreen> {
         );
 
         // Show the response in an alert dialog
-        _showResponseDialog(responseData);
+        List<dynamic> foundObjects = _showResponseDialog(responseData);
+        showDialog(
+          context: context,
+          builder: (BuildContext context) {
+            return AlertDialog(
+              title: Text('Objetos detectados'),
+              content: SingleChildScrollView(
+                child: Text(
+                  foundObjects.toString(),
+                  style: TextStyle(fontSize: 14),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  child: Text('OK'),
+                  onPressed: () {
+                    Navigator.of(context).pop(); // Close the dialog
+                  },
+                ),
+              ],
+            );
+          },
+        );
+
+
       } else {
         // Handle server errors
         print('Error: ${response.statusCode} - ${response.body}');
@@ -117,8 +141,9 @@ class _CameraScreenState extends State<CameraScreen> {
      }
   }
 
-  void _showResponseDialog(Map<String, dynamic> responseData) {
+  List<dynamic> _showResponseDialog(Map<String, dynamic> responseData) {
   // Extract relevant information from the response
+    List<dynamic> foundObjects = [];
     List<dynamic> predictions = responseData['predictions'] ?? [];
     String model = responseData['model'] ?? 'N/A';
     String version = responseData['version'] ?? 'N/A';
@@ -127,6 +152,7 @@ class _CameraScreenState extends State<CameraScreen> {
     // Build a string to display predictions
     String predictionsText = predictions.isNotEmpty
         ? predictions.map((prediction) {
+            foundObjects.add(prediction['class']);
             return 'Class: ${prediction['class']}\n'
                 'Confidence: ${(prediction['confidence'] * 100).toStringAsFixed(2)}%\n'
                 'Position: (${prediction['x']}, ${prediction['y']})\n'
@@ -167,6 +193,7 @@ class _CameraScreenState extends State<CameraScreen> {
         );
       },
     );
+    return foundObjects;
   }
 
 
