@@ -1,7 +1,9 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:camera_test_app/ui/legoModelDetail/lego_model_detail_page.dart';
 import 'package:flutter/material.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
 
-class LegoBuildCard extends StatelessWidget{
+class LegoBuildCard extends StatelessWidget {
   final LegoBuild legoBuild;
   const LegoBuildCard({required this.legoBuild});
 
@@ -9,47 +11,63 @@ class LegoBuildCard extends StatelessWidget{
   Widget build(BuildContext context) {
     return Card(
       elevation: 3,
-      margin: EdgeInsets.symmetric(vertical: 4),
+      margin: const EdgeInsets.symmetric(vertical: 4),
       clipBehavior: Clip.hardEdge,
       child: InkWell(
         splashColor: Theme.of(context).colorScheme.primary.withAlpha(30),
-        onTap: () {},
-        child: ListTile(
-          leading: legoBuild.cover != null ? ClipRRect(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
-            child: legoBuild.cover!,
-          ) : ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Image.network(
-                'https://siman.vtexassets.com/arquivos/ids/5403797-800-800?v=638488161589300000&width=800&height=800&aspect=true',
-                fit: BoxFit.cover,
-                width: 100,
-                height: 100,
-              ),
-          ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        onTap: () {
+          Navigator.push(context, 
+            MaterialPageRoute(builder: (context) => LegoModelDetailPage(legoBuild: legoBuild)));
+        },
+        child: SizedBox(  // Added SizedBox to control the card height
+          height: 150,    // Adjust this value as needed
+          child: Row(     // Changed from ListTile to Row for better control
             children: [
-              Padding(
-                padding: EdgeInsets.all(8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      legoBuild.name,
-                      style: Theme.of(context).textTheme.titleLarge,
+              // Image container
+              SizedBox(
+                width: 120,
+                height: 120,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.all(Radius.circular(4)),
+                  child: CachedNetworkImage(
+                    imageUrl: legoBuild.imageUrl!,
+                    fit: BoxFit.contain,  
+                    placeholder: (context, url) => const Center(
+                      child: CircularProgressIndicator(),
                     ),
-                    SizedBox(height: 4),
-                    Text(
-                      '${legoBuild.numPieces} pieces',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ],
+                    errorWidget: (context, url, error) => const Icon(Icons.error),
+                  ),
                 ),
+              ),
+              const SizedBox(width: 16), // Spacing between image and text
+              // Content
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        legoBuild.name,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${legoBuild.numPieces} pieces',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Trailing icon
+              const Padding(
+                padding: EdgeInsets.all(8.0),
+                child: Icon(Icons.chevron_right),
               ),
             ],
           ),
-          trailing: Icon(Icons.chevron_right),
         ),
       ),
     );

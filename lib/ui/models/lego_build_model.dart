@@ -4,10 +4,10 @@ class LegoBuild{
   final int id;
   // final int code;
   final String name;  
-  final Image? cover;
+  final String? imageUrl;
   final String description;
   final int numPieces;
 
-  const LegoBuild({required this.id, required this.name, this.cover, required this.description, required this.numPieces});
+  const LegoBuild({required this.id, required this.name, this.imageUrl, required this.description, required this.numPieces});
   
 }

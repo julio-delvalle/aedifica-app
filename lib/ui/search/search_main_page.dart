@@ -3,6 +3,7 @@ import 'package:camera_test_app/ui/models/lego_build_model.dart';
 import 'package:camera_test_app/ui/widgets/lego_build_card.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:camera_test_app/config/app_config.dart';
 
 
 
@@ -25,7 +26,10 @@ class _SearchMainPageState extends State<SearchMainPage> {
   }
 
   Future<void> _loadData() async {
-    _future = Supabase.instance.client.from('lego_models').select('id, name');
+    _future = Supabase.instance.client
+              .from('lego_models')
+              .select('id, name, cover_image, description, original_url, manual_url')
+              .order('id', ascending: true);
     setState(() {});
   }
          
@@ -85,7 +89,7 @@ class _SearchMainPageState extends State<SearchMainPage> {
             child: FutureBuilder<List<dynamic>>(
               future: _future,
               builder: (context, snapshot) {
-                print(snapshot);
+                // print(snapshot);
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
                 }
@@ -100,11 +104,12 @@ class _SearchMainPageState extends State<SearchMainPage> {
 
                 final legoModels = snapshot.data!;
                 return ListView.builder(
+                  cacheExtent: 9999,
                   itemCount: legoModels.length,
                   itemBuilder: ((context, index) {
                     final legoModel = legoModels[index];
-                    return ListTile(
-                      title: Text('${legoModel['id']}: ${legoModel['name']}'),
+                    return LegoBuildCard(
+                      legoBuild: LegoBuild(id: legoModel['id'], name: legoModel['name'], imageUrl:AppConfig.getFullImageUrl(legoModel['cover_image']), description: legoModel['description'], numPieces: 100)
                     );
                   }),
                 );
