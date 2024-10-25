@@ -1,20 +1,40 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:camera_test_app/config/app_config.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-class LegoModelDetailPage extends StatelessWidget {
+class LegoModelDetailPage extends StatefulWidget {
   final LegoBuild legoBuild;
-  final Color backgroundColor = const Color.fromARGB(255, 237, 214, 198); 
 
   const LegoModelDetailPage({
     super.key,
     required this.legoBuild,
   });
 
+  @override
+  State<LegoModelDetailPage> createState() => _LegoModelDetailPageState();
+}
+
+class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
+  final Color backgroundColor = const Color.fromARGB(255, 237, 214, 198); 
+  late Future<List<dynamic>> _futureModelPieces;
+
+
+  //Init state:
+  @override
+  void initState() {
+    super.initState();
+    // Initialize the future in initState
+    _fetchPieces();
+  }
+
+
+  
+
   Future<void> _openBuildUrl() async {
-    final Uri url = Uri.parse(legoBuild.originalUrl!); // Assuming buyUrl is the property name
-    print(url);
+    final Uri url = Uri.parse(widget.legoBuild.originalUrl!); // Assuming buyUrl is the property name
     try {
       if (!await launchUrl(
         url,
@@ -28,6 +48,15 @@ class LegoModelDetailPage extends StatelessWidget {
     }
   }
 
+  Future<void> _fetchPieces() async {
+    // print(widget.legoBuild.id);
+    _futureModelPieces = Supabase.instance.client
+        .from('lego_model_pieces')
+        .select('*, lego_pieces(id, description, image_path)')
+        .eq('model_id', widget.legoBuild.id);
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -39,20 +68,7 @@ class LegoModelDetailPage extends StatelessWidget {
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Image section
-          AspectRatio(
-            aspectRatio: 1,
-            child: CachedNetworkImage(
-              imageUrl: legoBuild.coverImage!,
-              fit: BoxFit.contain,
-              placeholder: (context, url) => const Center(
-                child: CircularProgressIndicator(),
-              ),
-              errorWidget: (context, url, error) => const Icon(Icons.error),
-            ),
-          ),
-          
+        children: [        
            // Product details with background color
           Expanded(
             child: Container(
@@ -64,10 +80,22 @@ class LegoModelDetailPage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Image section
+                      AspectRatio(
+                        aspectRatio: 1,
+                        child: CachedNetworkImage(
+                          imageUrl: widget.legoBuild.coverImage!,
+                          fit: BoxFit.contain,
+                          placeholder: (context, url) => const Center(
+                            child: CircularProgressIndicator(),
+                          ),
+                          errorWidget: (context, url, error) => const Icon(Icons.error),
+                        ),
+                      ),
                       Row(
                         children: [
                           Text(
-                            legoBuild.name,
+                            widget.legoBuild.name,
                             style: const TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.bold,
@@ -102,12 +130,80 @@ class LegoModelDetailPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        legoBuild.description.isEmpty ? 'Aún no hay descripción del modelo' : legoBuild.description,
+                        widget.legoBuild.description.isEmpty ? 'Aún no hay descripción del modelo' : widget.legoBuild.description,
                         style: TextStyle(
                           fontSize: 16,
                           color: Colors.grey[600],
                         ),
                       ),
+
+                      //Aquí para poner las piezas
+
+                      const SizedBox(height: 24),
+                      const Text(
+                        'Piezas necesarias',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      FutureBuilder<List<dynamic>>(
+                        future: _futureModelPieces,
+                        builder: (context, snapshot) {
+                          // print(snapshot);
+                          if (snapshot.connectionState == ConnectionState.waiting) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
+
+                          if (snapshot.hasError) {
+                            return Text('Error: ${snapshot.error}');
+                          }
+
+                          if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                            return const Text('No hay información de piezas disponible');
+                          }
+
+                          return Column(
+                            children: snapshot.data!.map((piece) {
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                child: Row(
+                                  children: [
+                                    CachedNetworkImage(
+                                      imageUrl: AppConfig.getFullImageUrl(piece['lego_pieces']['image_path']),
+                                      width: 80,
+                                      height: 80,
+                                      fit: BoxFit.contain,
+                                      placeholder: (context, url) => const Center(
+                                        child: CircularProgressIndicator(),
+                                      ),
+                                      errorWidget: (context, url, error) => const Icon(Icons.error),
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      'Pieza ${piece['piece_id']}',  // Or piece['pieces']['name'] if you have a pieces table
+                                      style: const TextStyle(fontSize: 16),
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      'x${piece['quantity']}',
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          );
+                        },
+                      ),
+
                     ],
                   ),
                 ),
