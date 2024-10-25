@@ -16,6 +16,7 @@ class _CameraScreenState extends State<CameraScreen> {
   final ImagePicker _picker = ImagePicker();
   bool _isLoading = false;
   Map<String, int> foundObjects = {};
+  List<int> modelsCanBeBuilt = [];
 
 
 
@@ -161,74 +162,152 @@ class _CameraScreenState extends State<CameraScreen> {
 }
 
 
+Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
+  try {
+    setState(() {
+      _isLoading = true;
+    });
 
-  //Funcion para mostrar los modelos que se pueden construir con los objetos encontrados
-  void _showModelsToBeBuilt(Map<String, int> foundObjects){
     print("Dentro de showModelsToBeBuilt, foundObjects: $foundObjects");
-    // Create a copy of foundObjects
-    Map<String, int> foundObjectsCopy = Map.from(foundObjects);
-    List<int> returnModelIds = [];
+    modelsCanBeBuilt = [];
 
-
-    if(foundObjectsCopy.isEmpty){
+    if(foundObjects.isEmpty) {
       print("No se encontraron objetos");
-    }else{
-      var firstFoundPiece = foundObjectsCopy.keys.first;
-      foundObjectsCopy.remove(firstFoundPiece);
-      print("Removed first item. Updated foundObjectsCopy: $foundObjectsCopy");
+      return;
+    }
 
-      // Get Supabase client
-      final supabase = Supabase.instance.client;
+    final supabase = Supabase.instance.client;
 
-      // Query the lego_model_pieces table
-      final response = supabase
-          .from('lego_model_pieces')
-          .select('model_id')
-          .eq('piece_id', firstFoundPiece)
-          .lte('quantity', foundObjects[firstFoundPiece]!);
+    // First, get all models that contain ANY of the found pieces
+    final response = await supabase
+      .from('lego_model_pieces')
+      .select('model_id, piece_id, quantity')
+      .inFilter('piece_id', foundObjects.keys.toList());
 
-      print("Se obtuvo primera respuesta de modelos:");
-      response.then((data) {
-        print("Response data: $data");
+    // Group the response by model_id
+    Map<int, Map<String, int>> modelPieces = {};
+    for (var row in response) {
+      int modelId = row['model_id'];
+      String pieceId = row['piece_id'].toString();
+      int quantity = row['quantity'];
+
+      modelPieces[modelId] = modelPieces[modelId] ?? {};
+      modelPieces[modelId]![pieceId] = quantity;
+    }
+
+    // Check each model if it can be built with the found pieces
+    List<int> validModels = [];
+    for (var entry in modelPieces.entries) {
+      int modelId = entry.key;
+      Map<String, int> requiredPieces = entry.value;
+      bool canBuild = true;
+
+      // Get all required pieces for this model
+      final modelRequirements = await supabase
+        .from('lego_model_pieces')
+        .select('piece_id, quantity')
+        .eq('model_id', modelId);
+
+      // Check if we have enough of each required piece
+      for (var requirement in modelRequirements) {
+        String pieceId = requirement['piece_id'].toString();
+        int requiredQuantity = requirement['quantity'];
         
-        if (data != null && data.isNotEmpty) {
-          // Si no está vacío, se encontró al menos un modelo que tiene esas piezas
-          List<int> modelIds = data.map<int>((item) => item['model_id'] as int).toList();
-          print("Model IDs encontrados pasada 1: $modelIds");
-          returnModelIds = modelIds;
+        // If we don't have the piece or don't have enough quantity
+        if (!foundObjects.containsKey(pieceId) || 
+            (foundObjects[pieceId] ?? 0) < requiredQuantity) {
+          canBuild = false;
+          break;
+        }
+      }
+
+      if (canBuild) {
+        validModels.add(modelId);
+      }
+    }
+
+    modelsCanBeBuilt = validModels;
+    print("Models that can be built: $modelsCanBeBuilt");
+
+    setState(() {
+      modelsCanBeBuilt = validModels;
+      _isLoading = false;
+    });
+  } catch (e) {
+    print("Error: $e");
+    setState(() {
+      _isLoading = false;
+    });
+  }
+}
+
+  // //Funcion para mostrar los modelos que se pueden construir con los objetos encontrados
+  // void _showModelsToBeBuilt(Map<String, int> foundObjects){
+  //   print("Dentro de showModelsToBeBuilt, foundObjects: $foundObjects");
+  //   // Create a copy of foundObjects
+  //   Map<String, int> foundObjectsCopy = Map.from(foundObjects);
+  //   modelsCanBeBuilt = [];
+
+
+  //   if(foundObjectsCopy.isEmpty){
+  //     print("No se encontraron objetos");
+  //   }else{
+  //     var firstFoundPiece = foundObjectsCopy.keys.first;
+  //     foundObjectsCopy.remove(firstFoundPiece);
+  //     print("Removed first item. Updated foundObjectsCopy: $foundObjectsCopy");
+
+  //     // Get Supabase client
+  //     final supabase = Supabase.instance.client;
+
+  //     // Query the lego_model_pieces table
+  //     final response = supabase
+  //         .from('lego_model_pieces')
+  //         .select('model_id')
+  //         .eq('piece_id', firstFoundPiece)
+  //         .lte('quantity', foundObjects[firstFoundPiece]!);
+
+  //     print("Se obtuvo primera respuesta de modelos:");
+  //     response.then((data) {
+  //       print("Response data: $data");
+        
+  //       if (data != null && data.isNotEmpty) {
+  //         // Si no está vacío, se encontró al menos un modelo que tiene esas piezas
+  //         List<int> modelIds = data.map<int>((item) => item['model_id'] as int).toList();
+  //         print("Model IDs encontrados pasada 1: $modelIds");
+  //         modelsCanBeBuilt = modelIds;
 
           
 
 
-          // Si hay más piezas para checkear, hace un while con el resto de piezas, 
-          //TOMANDO SOLO LOS MODELOS QUE LLEVAN TODAS LAS PIEZAS
-          while(foundObjectsCopy.isNotEmpty){
-            var nextFoundPiece = foundObjectsCopy.keys.first;
-            foundObjectsCopy.remove(nextFoundPiece);
-            print("Removed next item. Updated foundObjectsCopy: $foundObjectsCopy, foundPiece: $nextFoundPiece");
+  //         // Si hay más piezas para checkear, hace un while con el resto de piezas, 
+  //         //TOMANDO SOLO LOS MODELOS QUE LLEVAN TODAS LAS PIEZAS
+  //         while(foundObjectsCopy.isNotEmpty){
+  //           var nextFoundPiece = foundObjectsCopy.keys.first;
+  //           foundObjectsCopy.remove(nextFoundPiece);
+  //           print("Removed next item. Updated foundObjectsCopy: $foundObjectsCopy, foundPiece: $nextFoundPiece");
 
-            final response = supabase
-              .from('lego_model_pieces')
-              .select('model_id')
-              .eq('piece_id', nextFoundPiece)
-              .lte('quantity', foundObjects[nextFoundPiece]!)
-              .inFilter('model_id', modelIds);
+  //           final response = supabase
+  //             .from('lego_model_pieces')
+  //             .select('model_id')
+  //             .eq('piece_id', nextFoundPiece)
+  //             .lte('quantity', foundObjects[nextFoundPiece]!)
+  //             .inFilter('model_id', modelIds);
 
-            response.then((data) {
-              print("Response data pasada (n): $data");
-              modelIds = data.map<int>((item) => item['model_id'] as int).toList();
-              returnModelIds = modelIds;
-            });
-          }
-        } else {
-          print("No se encontró ningún modelo con las piezas encontradas");
-        }
-      }).catchError((error) {
-        print("Error al consultar a Supabase: $error");
-      });
-    }
+  //           response.then((data) {
+  //             modelIds = data.map<int>((item) => item['model_id'] as int).toList();
+  //             modelsCanBeBuilt = modelIds;
+  //             print("Response data pasada (n): $modelsCanBeBuilt");
+  //           });
+  //         }
+  //       } else {
+  //         print("No se encontró ningún modelo con las piezas encontradas");
+  //       }
+  //     }).catchError((error) {
+  //       print("Error al consultar a Supabase: $error");
+  //     });
+  //   }
 
-  }
+  // }
 
 
 
