@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class LegoModelDetailPage extends StatelessWidget {
   final LegoBuild legoBuild;
@@ -10,6 +11,22 @@ class LegoModelDetailPage extends StatelessWidget {
     super.key,
     required this.legoBuild,
   });
+
+  Future<void> _openBuildUrl() async {
+    final Uri url = Uri.parse(legoBuild.originalUrl!); // Assuming buyUrl is the property name
+    print(url);
+    try {
+      if (!await launchUrl(
+        url,
+        mode: LaunchMode.externalApplication, // Opens in external browser
+      )) {
+        throw Exception('Could not launch $url');
+      }
+    } catch (e) {
+      // Handle error - you might want to show a snackbar or dialog
+      debugPrint('Error launching URL: $e');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +44,7 @@ class LegoModelDetailPage extends StatelessWidget {
           AspectRatio(
             aspectRatio: 1,
             child: CachedNetworkImage(
-              imageUrl: legoBuild.imageUrl!,
+              imageUrl: legoBuild.coverImage!,
               fit: BoxFit.contain,
               placeholder: (context, url) => const Center(
                 child: CircularProgressIndicator(),
@@ -120,7 +137,7 @@ class LegoModelDetailPage extends StatelessWidget {
             const SizedBox(width: 16),
             Expanded(
               child: ElevatedButton(
-                onPressed: () {},
+                onPressed: _openBuildUrl,
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   backgroundColor: Colors.black,

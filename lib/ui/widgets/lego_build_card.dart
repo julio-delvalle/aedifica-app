@@ -30,7 +30,7 @@ class LegoBuildCard extends StatelessWidget {
                 child: ClipRRect(
                   borderRadius: const BorderRadius.all(Radius.circular(4)),
                   child: CachedNetworkImage(
-                    imageUrl: legoBuild.imageUrl!,
+                    imageUrl: legoBuild.coverImage!,
                     fit: BoxFit.contain,  
                     placeholder: (context, url) => const Center(
                       child: CircularProgressIndicator(),

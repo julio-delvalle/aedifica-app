@@ -109,7 +109,7 @@ class _SearchMainPageState extends State<SearchMainPage> {
                   itemBuilder: ((context, index) {
                     final legoModel = legoModels[index];
                     return LegoBuildCard(
-                      legoBuild: LegoBuild(id: legoModel['id'], name: legoModel['name'], imageUrl:AppConfig.getFullImageUrl(legoModel['cover_image']), description: legoModel['description'], numPieces: 100)
+                      legoBuild: LegoBuild(id: legoModel['id'], name: legoModel['name'], coverImage:AppConfig.getFullImageUrl(legoModel['cover_image']), originalUrl: legoModel['original_url'], manualUrl: legoModel['manual_url'], description: legoModel['description'], numPieces: 100)
                     );
                   }),
                 );
