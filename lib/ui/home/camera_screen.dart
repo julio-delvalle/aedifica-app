@@ -238,7 +238,6 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
     }
 
     modelsCanBeBuilt = validModels;
-    print("Models that can be built: $modelsCanBeBuilt");
 
     setState(() {
       modelsCanBeBuilt = validModels;

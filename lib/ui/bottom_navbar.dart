@@ -1,5 +1,6 @@
 import 'package:camera_test_app/ui/home/camera_screen.dart';
 import 'package:camera_test_app/ui/home/home_page.dart';
+import 'package:camera_test_app/ui/profile/profile_page.dart';
 import 'package:camera_test_app/ui/search/search_main_page.dart';
 import 'package:camera_test_app/ui/savedModels/saved_models_page.dart';
 import 'package:flutter/material.dart';
@@ -21,7 +22,7 @@ class PersistentBottomBarScaffold extends StatefulWidget {
             navigatorkey: GlobalKey<NavigatorState>(), title: 'Buscar', icon: Icons.search,
           ),
           PersistentTabItem(
-            tab: MyHomePage(title: 'Perfil'),
+            tab: ProfilePage(),
             navigatorkey: GlobalKey<NavigatorState>(), title: 'Perfil', icon: Icons.person,
           ),
         ];
