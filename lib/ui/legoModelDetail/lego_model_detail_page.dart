@@ -114,7 +114,7 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '100 pieces',
+                        '${widget.legoBuild.numPieces} piezas',
                         style: TextStyle(
                           fontSize: 16,
                           color: Colors.grey[600],

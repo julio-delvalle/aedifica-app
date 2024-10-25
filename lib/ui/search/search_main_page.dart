@@ -25,11 +25,16 @@ class _SearchMainPageState extends State<SearchMainPage> {
     _loadData();
   }
 
+  // Future<void> _loadData() async {
+  //   _future = Supabase.instance.client
+  //             .from('lego_models')
+  //             .select('id, name, cover_image, description, original_url, manual_url')
+  //             .order('id', ascending: true);
+  //   setState(() {});
+  // }
   Future<void> _loadData() async {
     _future = Supabase.instance.client
-              .from('lego_models')
-              .select('id, name, cover_image, description, original_url, manual_url')
-              .order('id', ascending: true);
+        .rpc('get_models_with_pieces_count');  // This requires creating a PostgreSQL function
     setState(() {});
   }
          
@@ -109,7 +114,7 @@ class _SearchMainPageState extends State<SearchMainPage> {
                   itemBuilder: ((context, index) {
                     final legoModel = legoModels[index];
                     return LegoBuildCard(
-                      legoBuild: LegoBuild(id: legoModel['id'], name: legoModel['name'], coverImage:AppConfig.getFullImageUrl(legoModel['cover_image']), originalUrl: legoModel['original_url'], manualUrl: legoModel['manual_url'], description: legoModel['description'], numPieces: 100)
+                      legoBuild: LegoBuild(id: legoModel['id'], name: legoModel['name'], coverImage:AppConfig.getFullImageUrl(legoModel['cover_image']), originalUrl: legoModel['original_url'], manualUrl: legoModel['manual_url'], description: legoModel['description'], numPieces: legoModel['total_pieces'])
                     );
                   }),
                 );

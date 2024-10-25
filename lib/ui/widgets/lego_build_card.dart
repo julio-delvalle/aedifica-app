@@ -54,7 +54,7 @@ class LegoBuildCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${legoBuild.numPieces} pieces',
+                        '${legoBuild.numPieces} piezas',
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                     ],
