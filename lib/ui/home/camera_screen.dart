@@ -1,3 +1,6 @@
+import 'package:camera_test_app/config/app_config.dart';
+import 'package:camera_test_app/ui/models/lego_build_model.dart';
+import 'package:camera_test_app/ui/widgets/lego_build_card.dart';
 import 'package:flutter/material.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
@@ -17,6 +20,8 @@ class _CameraScreenState extends State<CameraScreen> {
   bool _isLoading = false;
   Map<String, int> foundObjects = {};
   List<int> modelsCanBeBuilt = [];
+  late Future<List<dynamic>> _futureModelsCanBeBuilt;
+
 
 
 
@@ -173,6 +178,12 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
 
     if(foundObjects.isEmpty) {
       print("No se encontraron objetos");
+      setState(() {
+        modelsCanBeBuilt = [];
+        _isLoading = false;
+      });
+      _loadFilteredModels(modelsCanBeBuilt);
+
       return;
     }
 
@@ -233,6 +244,7 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
       modelsCanBeBuilt = validModels;
       _isLoading = false;
     });
+    _loadFilteredModels(modelsCanBeBuilt);
   } catch (e) {
     print("Error: $e");
     setState(() {
@@ -241,73 +253,108 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
   }
 }
 
-  // //Funcion para mostrar los modelos que se pueden construir con los objetos encontrados
-  // void _showModelsToBeBuilt(Map<String, int> foundObjects){
-  //   print("Dentro de showModelsToBeBuilt, foundObjects: $foundObjects");
-  //   // Create a copy of foundObjects
-  //   Map<String, int> foundObjectsCopy = Map.from(foundObjects);
-  //   modelsCanBeBuilt = [];
+
+  Future<void> _loadFilteredModels(modelsCanBeBuilt) async {
+    _futureModelsCanBeBuilt = Supabase.instance.client
+        .rpc('get_filtered_models_with_pieces_count', params: {'model_ids': modelsCanBeBuilt});  // función ya devuelve modelos filtrados
+    
+    // SOLO PRINT:
+    _futureModelsCanBeBuilt.then((models) {
+      print("Models that can be built:");
+      for (var model in models) {
+        print(model);
+      }
+    }).catchError((error) {
+      print("Error fetching models: $error");
+    });
 
 
-  //   if(foundObjectsCopy.isEmpty){
-  //     print("No se encontraron objetos");
-  //   }else{
-  //     var firstFoundPiece = foundObjectsCopy.keys.first;
-  //     foundObjectsCopy.remove(firstFoundPiece);
-  //     print("Removed first item. Updated foundObjectsCopy: $foundObjectsCopy");
-
-  //     // Get Supabase client
-  //     final supabase = Supabase.instance.client;
-
-  //     // Query the lego_model_pieces table
-  //     final response = supabase
-  //         .from('lego_model_pieces')
-  //         .select('model_id')
-  //         .eq('piece_id', firstFoundPiece)
-  //         .lte('quantity', foundObjects[firstFoundPiece]!);
-
-  //     print("Se obtuvo primera respuesta de modelos:");
-  //     response.then((data) {
-  //       print("Response data: $data");
-        
-  //       if (data != null && data.isNotEmpty) {
-  //         // Si no está vacío, se encontró al menos un modelo que tiene esas piezas
-  //         List<int> modelIds = data.map<int>((item) => item['model_id'] as int).toList();
-  //         print("Model IDs encontrados pasada 1: $modelIds");
-  //         modelsCanBeBuilt = modelIds;
-
-          
+    setState(() {});
 
 
-  //         // Si hay más piezas para checkear, hace un while con el resto de piezas, 
-  //         //TOMANDO SOLO LOS MODELOS QUE LLEVAN TODAS LAS PIEZAS
-  //         while(foundObjectsCopy.isNotEmpty){
-  //           var nextFoundPiece = foundObjectsCopy.keys.first;
-  //           foundObjectsCopy.remove(nextFoundPiece);
-  //           print("Removed next item. Updated foundObjectsCopy: $foundObjectsCopy, foundPiece: $nextFoundPiece");
+    showModalBottomSheet(
+    context: context,
+    isScrollControlled: true, // This allows the bottom sheet to be larger
+    backgroundColor: Colors.transparent,
+    builder: (BuildContext context) {
+      return DraggableScrollableSheet(
+        initialChildSize: 0.6, // Initial height (60% of screen)
+        minChildSize: 0.2, // Minimum height when dragged down
+        maxChildSize: 0.9, // Maximum height when dragged up
+        builder: (context, scrollController) {
+          return Container(
+            decoration: BoxDecoration(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+            ),
+            child: Column(
+              children: [
+                // Handle bar at the top
+                Container(
+                  margin: EdgeInsets.symmetric(vertical: 10),
+                  height: 4,
+                  width: 40,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                // Title
+                Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Text(
+                    'Modelos que puedes construir',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                // List of models
+                Expanded(
+                  child: FutureBuilder<List<dynamic>>(
+                    future: _futureModelsCanBeBuilt,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return Center(child: CircularProgressIndicator());
+                      }
 
-  //           final response = supabase
-  //             .from('lego_model_pieces')
-  //             .select('model_id')
-  //             .eq('piece_id', nextFoundPiece)
-  //             .lte('quantity', foundObjects[nextFoundPiece]!)
-  //             .inFilter('model_id', modelIds);
+                      if (snapshot.hasError) {
+                        return Center(
+                          child: Text('Error: ${snapshot.error}'),
+                        );
+                      }
 
-  //           response.then((data) {
-  //             modelIds = data.map<int>((item) => item['model_id'] as int).toList();
-  //             modelsCanBeBuilt = modelIds;
-  //             print("Response data pasada (n): $modelsCanBeBuilt");
-  //           });
-  //         }
-  //       } else {
-  //         print("No se encontró ningún modelo con las piezas encontradas");
-  //       }
-  //     }).catchError((error) {
-  //       print("Error al consultar a Supabase: $error");
-  //     });
-  //   }
+                      if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16.0),
+                            child: Text('No se encontraron modelos que se puedan construir con las piezas encontradas.'),
+                          ),
+                        );
+                      }
 
-  // }
+                      final models = snapshot.data!;
+                      return ListView.builder(
+                        cacheExtent: 9999,
+                        itemCount: models.length,
+                        itemBuilder: ((context, index) {
+                          final legoModel = models[index];
+                          return LegoBuildCard(
+                            legoBuild: LegoBuild(id: legoModel['id'], name: legoModel['name'], coverImage:AppConfig.getFullImageUrl(legoModel['cover_image']), originalUrl: legoModel['original_url'], manualUrl: legoModel['manual_url'], description: legoModel['description'], numPieces: legoModel['total_pieces'])
+                          );
+                        }),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+
+
+  }
 
 
 
@@ -364,7 +411,7 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
                 ? CircularProgressIndicator()
                 : ElevatedButton(
                     onPressed: _sendImage,
-                    child: Text('Enviar Imagen'),
+                    child: Text('Buscar modelos'),
                   ),
             ],
           ),
