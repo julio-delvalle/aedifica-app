@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class CameraScreen extends StatefulWidget {
 
@@ -14,6 +15,7 @@ class _CameraScreenState extends State<CameraScreen> {
   File? _image;
   final ImagePicker _picker = ImagePicker();
   bool _isLoading = false;
+  Map<String, int> foundObjects = {};
 
 
 
@@ -91,11 +93,11 @@ class _CameraScreenState extends State<CameraScreen> {
         print('Success: $responseData');
 
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Image uploaded successfully')),
+          SnackBar(content: Text('Se envió la imagen correctamente')),
         );
 
         // Show the response in an alert dialog
-        List<dynamic> foundObjects = _showResponseDialog(responseData);
+        foundObjects = _decodeDetectedItems(responseData);
         showDialog(
           context: context,
           builder: (BuildContext context) {
@@ -112,6 +114,7 @@ class _CameraScreenState extends State<CameraScreen> {
                   child: Text('OK'),
                   onPressed: () {
                     Navigator.of(context).pop(); // Close the dialog
+                    _showModelsToBeBuilt(foundObjects);
                   },
                 ),
               ],
@@ -141,62 +144,91 @@ class _CameraScreenState extends State<CameraScreen> {
      }
   }
 
-  List<dynamic> _showResponseDialog(Map<String, dynamic> responseData) {
-  // Extract relevant information from the response
-    List<dynamic> foundObjects = [];
-    List<dynamic> predictions = responseData['predictions'] ?? [];
-    String model = responseData['model'] ?? 'N/A';
-    String version = responseData['version'] ?? 'N/A';
-    String timestamp = responseData['timestamp'] ?? 'N/A';
 
-    // Build a string to display predictions
-    String predictionsText = predictions.isNotEmpty
-        ? predictions.map((prediction) {
-            foundObjects.add(prediction['class']);
-            return 'Class: ${prediction['class']}\n'
-                'Confidence: ${(prediction['confidence'] * 100).toStringAsFixed(2)}%\n'
-                'Position: (${prediction['x']}, ${prediction['y']})\n'
-                'Size: ${prediction['width']}x${prediction['height']}\n';
-          }).join('\n')
-        : 'No objects detected.';
 
-    // Construct the full message
-    String message = '''
-  Model: $model
-  Version: $version
-  Timestamp: $timestamp
+  // Funcion para parsear el JSON de la respuesta de la API
+  Map<String, int> _decodeDetectedItems(Map<String, dynamic> responseData) {
+  Map<String, int> pieceCount = {};
+  List<dynamic> predictions = responseData['predictions'] ?? [];
 
-  Predictions:
-  $predictionsText
-  ''';
-
-    // Show the AlertDialog
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: Text('Detection Results'),
-          content: SingleChildScrollView(
-            child: Text(
-              message,
-              style: TextStyle(fontSize: 14),
-            ),
-          ),
-          actions: [
-            TextButton(
-              child: Text('OK'),
-              onPressed: () {
-                Navigator.of(context).pop(); // Close the dialog
-              },
-            ),
-          ],
-        );
-      },
-    );
-    return foundObjects;
+  for (var prediction in predictions) {
+    String pieceId = prediction['class'].toString();
+    // Increment the count for this piece ID, or initialize it to 1 if it's the first occurrence
+    pieceCount[pieceId] = (pieceCount[pieceId] ?? 0) + 1;
   }
 
+  return pieceCount;
+}
 
+
+
+  //Funcion para mostrar los modelos que se pueden construir con los objetos encontrados
+  void _showModelsToBeBuilt(Map<String, int> foundObjects){
+    print("Dentro de showModelsToBeBuilt, foundObjects: $foundObjects");
+    // Create a copy of foundObjects
+    Map<String, int> foundObjectsCopy = Map.from(foundObjects);
+    List<int> returnModelIds = [];
+
+
+    if(foundObjectsCopy.isEmpty){
+      print("No se encontraron objetos");
+    }else{
+      var firstFoundPiece = foundObjectsCopy.keys.first;
+      foundObjectsCopy.remove(firstFoundPiece);
+      print("Removed first item. Updated foundObjectsCopy: $foundObjectsCopy");
+
+      // Get Supabase client
+      final supabase = Supabase.instance.client;
+
+      // Query the lego_model_pieces table
+      final response = supabase
+          .from('lego_model_pieces')
+          .select('model_id')
+          .eq('piece_id', firstFoundPiece)
+          .lte('quantity', foundObjects[firstFoundPiece]!);
+
+      print("Se obtuvo primera respuesta de modelos:");
+      response.then((data) {
+        print("Response data: $data");
+        
+        if (data != null && data.isNotEmpty) {
+          // Si no está vacío, se encontró al menos un modelo que tiene esas piezas
+          List<int> modelIds = data.map<int>((item) => item['model_id'] as int).toList();
+          print("Model IDs encontrados pasada 1: $modelIds");
+          returnModelIds = modelIds;
+
+          
+
+
+          // Si hay más piezas para checkear, hace un while con el resto de piezas, 
+          //TOMANDO SOLO LOS MODELOS QUE LLEVAN TODAS LAS PIEZAS
+          while(foundObjectsCopy.isNotEmpty){
+            var nextFoundPiece = foundObjectsCopy.keys.first;
+            foundObjectsCopy.remove(nextFoundPiece);
+            print("Removed next item. Updated foundObjectsCopy: $foundObjectsCopy, foundPiece: $nextFoundPiece");
+
+            final response = supabase
+              .from('lego_model_pieces')
+              .select('model_id')
+              .eq('piece_id', nextFoundPiece)
+              .lte('quantity', foundObjects[nextFoundPiece]!)
+              .inFilter('model_id', modelIds);
+
+            response.then((data) {
+              print("Response data pasada (n): $data");
+              modelIds = data.map<int>((item) => item['model_id'] as int).toList();
+              returnModelIds = modelIds;
+            });
+          }
+        } else {
+          print("No se encontró ningún modelo con las piezas encontradas");
+        }
+      }).catchError((error) {
+        print("Error al consultar a Supabase: $error");
+      });
+    }
+
+  }
 
 
 
@@ -209,46 +241,56 @@ class _CameraScreenState extends State<CameraScreen> {
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         title: Text('Inicio'),
       ),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _image == null ? 
-                const Text('¡Toma una foto o elige una de tu galería para comenzar!', 
-                  softWrap: true, 
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ) 
-            :
-                Image.file(_image!), //Si no hay imagen seleccionada, muestra el texto, si hay imagen seleccionada, muestra la imagen
-            SizedBox(height: 20), //SizedBox para separar los objetos 20px
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                FloatingActionButton(
-                  onPressed: _takePhoto,
-                  tooltip: 'Tomar foto',
-                  child: Icon(Icons.camera_alt),
-                ),
-                SizedBox(width: 20), //SizedBox para separar los objetos 20px
-                FloatingActionButton(
-                  onPressed: _chooseFromGallery,
-                tooltip: 'Elegir de la galería',
-                  child: Icon(Icons.photo_library),
-                ),
-              ],
-            ),
-            SizedBox(height: 20), //SizedBox para separar los objetos 20px
-            _isLoading
-              ? CircularProgressIndicator()
-              : ElevatedButton(
-                  onPressed: _sendImage,
-                  child: Text('Enviar Imagen'),
-                ),
-          ],
+      body: SingleChildScrollView( // Add scroll capability
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _image == null ? 
+                  const Text('¡Toma una foto o elige una de tu galería para comenzar!', 
+                    softWrap: true, 
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ) 
+              :
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.of(context).size.height * 0.5, // 50% of screen height
+                      maxWidth: MediaQuery.of(context).size.width * 0.9, // 90% of screen width
+                    ),
+                    child: Image.file(
+                      _image!,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+              SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FloatingActionButton(
+                    onPressed: _takePhoto,
+                    tooltip: 'Tomar foto',
+                    child: Icon(Icons.camera_alt),
+                  ),
+                  SizedBox(width: 20),
+                  FloatingActionButton(
+                    onPressed: _chooseFromGallery,
+                    tooltip: 'Elegir de la galería',
+                    child: Icon(Icons.photo_library),
+                  ),
+                ],
+              ),
+              SizedBox(height: 20),
+              _isLoading
+                ? CircularProgressIndicator()
+                : ElevatedButton(
+                    onPressed: _sendImage,
+                    child: Text('Enviar Imagen'),
+                  ),
+            ],
+          ),
         ),
       ),
-      
     );
   }
 }

@@ -1,5 +1,3 @@
-import 'package:flutter/material.dart';
-
 class LegoBuild{
   final int id;
   // final int code;
