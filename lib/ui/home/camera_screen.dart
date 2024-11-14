@@ -1,12 +1,15 @@
 import 'package:camera_test_app/config/app_config.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
 import 'package:camera_test_app/ui/widgets/lego_build_card.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:image/image.dart' as img_lib;
+
 
 class CameraScreen extends StatefulWidget {
 
@@ -63,11 +66,23 @@ class _CameraScreenState extends State<CameraScreen> {
     });
 
     try {
-      // Read the image as bytes
+      // Read the image as bytes and resize
       final bytes = await _image!.readAsBytes();
+      final img = img_lib.decodeImage(bytes);
+      
+      if (img == null) throw Exception('Failed to decode image');
+      
+      final resized = img_lib.copyResize(
+        img,
+        width: 1500,
+        height: 1500,
+        interpolation: img_lib.Interpolation.linear
+      );
 
-      // Encode the image to Base64
-      String base64Image = base64Encode(bytes);
+      final resizedBytes = img_lib.encodeJpg(resized);
+
+      // Encode the resized image to Base64
+      String base64Image = base64Encode(resizedBytes);
 
       // Optional: Print the Base64 string length to verify
       print('Base64 Image Length: ${base64Image.length}');
@@ -75,7 +90,7 @@ class _CameraScreenState extends State<CameraScreen> {
       // Define your API key and endpoint details
       final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
       final workspace = 'aedifica'; // Your workspace
-      final modelVersion = '1'; // Your model version
+      final modelVersion = '3'; // Your model version
 
       // Construct the URI with query parameters
       final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')

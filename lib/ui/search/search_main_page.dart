@@ -28,7 +28,7 @@ class _SearchMainPageState extends State<SearchMainPage> {
   // Future<void> _loadData() async {
   //   _future = Supabase.instance.client
   //             .from('lego_models')
-  //             .select('id, name, cover_image, description, original_url, manual_url')
+  //             .select('id, name, cover_image, description, original_url, manual_url,')
   //             .order('id', ascending: true);
   //   setState(() {});
   // }
