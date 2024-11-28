@@ -75,7 +75,7 @@ class _CameraScreenState extends State<CameraScreen> {
       // Define your API key and endpoint details
       final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
       final workspace = 'aedifica'; // Your workspace
-      final modelVersion = '1'; // Your model version
+      final modelVersion = '3'; // Your model version
 
       // Construct the URI with query parameters
       final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
@@ -396,12 +396,14 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
                     onPressed: _takePhoto,
                     tooltip: 'Tomar foto',
                     child: Icon(Icons.camera_alt),
+                    heroTag: 'camera',
                   ),
                   SizedBox(width: 20),
                   FloatingActionButton(
                     onPressed: _chooseFromGallery,
                     tooltip: 'Elegir de la galería',
                     child: Icon(Icons.photo_library),
+                    heroTag: 'gallery',
                   ),
                 ],
               ),
