@@ -27,15 +27,51 @@ class _SearchMainPageState extends State<SearchMainPage> {
     _loadData();
   }
 
+  // Future<void> _loadData() async {
+    
+  //   _futureModels = Supabase.instance.client
+  //       .rpc('get_models_with_pieces_count');  // This requires creating a PostgreSQL function
+  //   final models = await _futureModels;
+  //   setState(() {
+  //     _allModels = models;
+  //     _filteredModels = models;
+  //   });
+  //   print('-------------------------------- models --------------------------------');
+  //   print(_allModels);
+  // }
   Future<void> _loadData() async {
-    _futureModels = Supabase.instance.client
-        .rpc('get_models_with_pieces_count');  // This requires creating a PostgreSQL function
-    final models = await _futureModels;
-    setState(() {
-      _allModels = models;
-      _filteredModels = models;
-    });
-    print(_allModels);
+    print('!!!!!!!!! loadData !!!!!!!!!!!');
+    try {
+      final client = Supabase.instance.client;
+      final user = client.auth.currentUser;
+      print('-------------------------------- user --------------------------------');
+      print(user);
+
+      // if (user == null) {
+      //   throw Exception('No authenticated session');
+      // }
+      
+      _futureModels = client
+          .rpc('get_models_with_pieces_count');
+      final models = await _futureModels;
+      print('-------------------------------- models --------------------------------');
+      print(models);
+      
+      if (mounted) {  // Check if widget is still mounted
+        setState(() {
+          _allModels = models;
+          _filteredModels = models;
+        });
+      }
+    } catch (e) {
+      print('Error loading models: $e');
+      // Optionally show a snackbar or other error indication
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error loading models: $e')),
+        );
+      }
+    }
   }
 
   void _filterModels(String query) {

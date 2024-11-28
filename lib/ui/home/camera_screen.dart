@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:camera_test_app/config/app_config.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
 import 'package:camera_test_app/ui/widgets/lego_build_card.dart';
@@ -90,7 +91,7 @@ class _CameraScreenState extends State<CameraScreen> {
       // Define your API key and endpoint details
       final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
       final workspace = 'aedifica'; // Your workspace
-      final modelVersion = '3'; // Your model version
+      final modelVersion = '2'; // Your model version
 
       // Construct the URI with query parameters
       final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
@@ -114,7 +115,7 @@ class _CameraScreenState extends State<CameraScreen> {
         print('Success: $responseData');
 
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Se envió la imagen correctamente')),
+          SnackBar(content: Text('Se envió la imagen correctamente al ')),
         );
 
         // Show the response in an alert dialog
@@ -125,9 +126,40 @@ class _CameraScreenState extends State<CameraScreen> {
             return AlertDialog(
               title: Text('Objetos detectados'),
               content: SingleChildScrollView(
-                child: Text(
-                  foundObjects.toString(),
-                  style: TextStyle(fontSize: 14),
+                child: Column(
+                  children: foundObjects.entries.map((entry) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          CachedNetworkImage(
+                            imageUrl: AppConfig.getFullImageUrl('/lego_pieces/${entry.key}.png'),
+                            width: 80,
+                            height: 80,
+                            fit: BoxFit.contain,
+                            placeholder: (context, url) => const Center(
+                              child: CircularProgressIndicator(),
+                            ),
+                            errorWidget: (context, url, error) => const Icon(Icons.error),
+                          ),
+                          const Spacer(),
+                          Text(
+                            'Pieza ${entry.key}',
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                          const Spacer(),
+                          Text(
+                            'x${entry.value}',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const Spacer(),
+                        ],
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
               actions: [
