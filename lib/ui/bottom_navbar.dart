@@ -1,5 +1,4 @@
 import 'package:camera_test_app/ui/home/camera_screen.dart';
-import 'package:camera_test_app/ui/home/home_page.dart';
 import 'package:camera_test_app/ui/profile/profile_page.dart';
 import 'package:camera_test_app/ui/search/search_main_page.dart';
 import 'package:camera_test_app/ui/savedModels/saved_models_page.dart';
