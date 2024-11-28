@@ -30,7 +30,6 @@ Widget build(BuildContext context) {
     routes: {
       '/login': (context) => const LoginPage(),
       '/register': (context) => const RegistrationPage(),
-      '/profile': (context) => const ProfilePage(),
       // Add other routes if needed
     },
   );

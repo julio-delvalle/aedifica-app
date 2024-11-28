@@ -1,3 +1,4 @@
+import 'package:camera_test_app/ui/bottom_navbar.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -21,7 +22,12 @@ Future<void> _login() async {
     final response = await _supabase.auth.signInWithPassword(email: email, password: password);
     if (response.user != null) {
       // Navigate to the profile page or home page
-      Navigator.pushReplacementNamed(context, '/profile');
+      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (context) => PersistentBottomBarScaffold(),
+        ),
+        (route) => false,
+      );
     } else {
       // Handle login error
       ScaffoldMessenger.of(context).showSnackBar(

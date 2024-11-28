@@ -1,3 +1,4 @@
+import 'package:camera_test_app/ui/bottom_navbar.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -32,7 +33,12 @@ Future<void> _register() async {
 
       if (response.user != null) {
         // Registration successful, navigate to the login page or home page
-        Navigator.pushReplacementNamed(context, '/login');
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (context) => PersistentBottomBarScaffold(),
+        ),
+          (route) => false,
+        );
       } else {
         // Handle registration error
         ScaffoldMessenger.of(context).showSnackBar(

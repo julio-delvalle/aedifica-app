@@ -15,8 +15,10 @@ class SearchMainPage extends StatefulWidget {
 }
 
 class _SearchMainPageState extends State<SearchMainPage> {
-  late Future<List<dynamic>> _future;
-
+  late Future<List<dynamic>> _futureModels;
+  List<dynamic> _allModels = [];
+  List<dynamic> _filteredModels = [];
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -25,17 +27,31 @@ class _SearchMainPageState extends State<SearchMainPage> {
     _loadData();
   }
 
-  // Future<void> _loadData() async {
-  //   _future = Supabase.instance.client
-  //             .from('lego_models')
-  //             .select('id, name, cover_image, description, original_url, manual_url,')
-  //             .order('id', ascending: true);
-  //   setState(() {});
-  // }
   Future<void> _loadData() async {
-    _future = Supabase.instance.client
+    _futureModels = Supabase.instance.client
         .rpc('get_models_with_pieces_count');  // This requires creating a PostgreSQL function
-    setState(() {});
+    final models = await _futureModels;
+    setState(() {
+      _allModels = models;
+      _filteredModels = models;
+    });
+    print(_allModels);
+  }
+
+  void _filterModels(String query) {
+    setState(() {
+      _searchQuery = query;
+      if (query.isEmpty) {
+        _filteredModels = _allModels;
+      } else {
+        _filteredModels = _allModels
+            .where((model) => model['name']
+                .toString()
+                .toLowerCase()
+                .contains(query.toLowerCase()))
+            .toList();
+      }
+    });
   }
          
   List<LegoBuild> legoBuilds = dummyLegoBuilds;
@@ -59,72 +75,79 @@ class _SearchMainPageState extends State<SearchMainPage> {
               builder: (BuildContext context, SearchController controller) {
                 return SearchBar(
                   controller: controller,
-              padding: const MaterialStatePropertyAll<EdgeInsets>(
-                  EdgeInsets.symmetric(horizontal: 16.0)),
-              onTap: () {
-                controller.openView();
-              },
-              onChanged: (_) {
-                controller.openView();
-              },
-              leading: const Icon(Icons.search),
-            );
-          }, suggestionsBuilder:
-                  (BuildContext context, SearchController controller) {
-            return List<ListTile>.generate(5, (int index) {
-              final String item = 'item $index';
-              return ListTile(
-                title: Text(item),
-                onTap: () {
-                  setState(() {
-                    controller.closeView(item);
-                  });
-                },
-              );
-            });
-          }),
-          const SizedBox(height:15),
-          const Divider(
-            height: 20,
-            thickness: 1,
-            color: Colors.grey,
-          ),
-          const Text('Recomendaciones', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.left),
-          Expanded(
-            child: FutureBuilder<List<dynamic>>(
-              future: _future,
-              builder: (context, snapshot) {
-                // print(snapshot);
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-
-                if (snapshot.hasError) {
-                  return Center(child: Text('Error: ${snapshot.error}'));
-                }
-
-                if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                  return const Center(child: Text('No data available'));
-                }
-
-                final legoModels = snapshot.data!;
-                return ListView.builder(
-                  cacheExtent: 9999,
-                  itemCount: legoModels.length,
-                  itemBuilder: ((context, index) {
-                    final legoModel = legoModels[index];
-                    return LegoBuildCard(
-                      legoBuild: LegoBuild(id: legoModel['id'], name: legoModel['name'], coverImage:AppConfig.getFullImageUrl(legoModel['cover_image']), originalUrl: legoModel['original_url'], manualUrl: legoModel['manual_url'], description: legoModel['description'], numPieces: legoModel['total_pieces'])
-                    );
-                  }),
+                  padding: const WidgetStatePropertyAll<EdgeInsets>(
+                      EdgeInsets.symmetric(horizontal: 16.0)),
+                  // onTap: () {
+                  //   controller.openView();
+                  // },
+                  onChanged: (query) {
+                    _filterModels(query);
+                  },
+                  leading: const Icon(Icons.search),
                 );
-              },
-            )
-          ),
-        ],
+              }, 
+              suggestionsBuilder: (BuildContext context, SearchController controller) {
+                return _filteredModels.map((model) {
+                  return ListTile(
+                    title: Text(model['name']),
+                    onTap: () {
+                      setState(() {
+                        controller.closeView(model['name']);
+                        _filterModels(model['name']);
+                      });
+                    },
+                  );
+                }).toList();
+              }
+            ),
+            const SizedBox(height:15),
+            const Divider(
+              height: 20,
+              thickness: 1,
+              color: Colors.grey,
+            ),
+            const Text('Recomendaciones', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold), textAlign: TextAlign.left),
+            Expanded(
+              child: FutureBuilder<List<dynamic>>(
+                future: _futureModels,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+
+                  if (snapshot.hasError) {
+                    return Center(child: Text('Error: ${snapshot.error}'));
+                  }
+
+                  if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                    return const Center(child: Text('No data available'));
+                  }
+
+                  return ListView.builder(
+                    cacheExtent: 9999,
+                    itemCount: _filteredModels.length,
+                    itemBuilder: ((context, index) {
+                      final legoModel = _filteredModels[index];
+                      return LegoBuildCard(
+                        legoBuild: LegoBuild(
+                          id: legoModel['id'], 
+                          name: legoModel['name'], 
+                          coverImage: AppConfig.getFullImageUrl(legoModel['cover_image']), 
+                          originalUrl: legoModel['original_url'], 
+                          manualUrl: legoModel['manual_url'], 
+                          description: legoModel['description'], 
+                          numPieces: legoModel['total_pieces']
+                        )
+                      );
+                    }),
+                  );
+                },
+              )
+            ),
+          ],
+        ),
       ),
       ),
-    ),
     );
   }
 }

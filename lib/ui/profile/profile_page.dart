@@ -1,3 +1,4 @@
+import 'package:camera_test_app/ui/bottom_navbar.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:camera_test_app/config/app_config.dart';
@@ -140,10 +141,11 @@ Widget _buildProfileView(BuildContext context, User user) {
           child: ElevatedButton(
             onPressed: () async {
               await Supabase.instance.client.auth.signOut();
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                '/login',
-                (Route<dynamic> route) => false, // Remove all previous routes
+              Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+                MaterialPageRoute(
+                  builder: (context) => PersistentBottomBarScaffold(),
+                ),
+                (route) => false,
               );
             },
             style: ElevatedButton.styleFrom(
