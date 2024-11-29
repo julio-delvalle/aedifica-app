@@ -28,7 +28,7 @@ Widget _buildLoggedOutView(BuildContext context) {
         // Use the root navigator to ensure the correct Navigator is used
         Navigator.of(context, rootNavigator: true).pushNamed('/login');
       },
-      child: const Text('Login'),
+      child: const Text('Iniciar sesión'),
     ),
   );
 }

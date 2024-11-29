@@ -42,12 +42,12 @@ Future<void> _register() async {
       } else {
         // Handle registration error
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Registration failed')),
+          const SnackBar(content: Text('¡Registro fallido!')),
         );
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('An error occurred: $e')),
+        SnackBar(content: Text('¡Ocurrió un error: $e!')),
       );
     }
   }
@@ -57,7 +57,7 @@ Future<void> _register() async {
 Widget build(BuildContext context) {
   return Scaffold(
     appBar: AppBar(
-      title: const Text('Register'),
+      title: const Text('Registrarse'),
     ),
     body: Padding(
       padding: const EdgeInsets.all(16.0),
@@ -67,10 +67,10 @@ Widget build(BuildContext context) {
           children: [
             TextFormField(
               controller: _nameController,
-              decoration: const InputDecoration(labelText: 'Name'),
+              decoration: const InputDecoration(labelText: 'Nombre'),
               validator: (value) {
                 if (value == null || value.isEmpty) {
-                  return 'Please enter your name';
+                  return 'Por favor ingresa tu nombre';
                 }
                 return null;
               },
@@ -80,7 +80,7 @@ Widget build(BuildContext context) {
               decoration: const InputDecoration(labelText: 'Email'),
               validator: (value) {
                 if (value == null || value.isEmpty) {
-                  return 'Please enter your email';
+                  return 'Por favor ingresa tu correo';
                 }
                 return null;
               },
@@ -88,7 +88,7 @@ Widget build(BuildContext context) {
             TextFormField(
               controller: _passwordController,
               decoration: InputDecoration(
-                labelText: 'Password',
+                labelText: 'Contraseña',
                 suffixIcon: IconButton(
                   icon: Icon(
                     _obscurePassword ? Icons.visibility : Icons.visibility_off,
@@ -103,7 +103,7 @@ Widget build(BuildContext context) {
               obscureText: _obscurePassword,
               validator: (value) {
                 if (value == null || value.isEmpty) {
-                  return 'Please enter your password';
+                  return 'Por favor ingresa tu contraseña';
                 }
                 return null;
               },
@@ -111,7 +111,7 @@ Widget build(BuildContext context) {
             TextFormField(
               controller: _confirmPasswordController,
               decoration: InputDecoration(
-                labelText: 'Confirm Password',
+                labelText: 'Confirmar contraseña',
                 suffixIcon: IconButton(
                   icon: Icon(
                     _obscureConfirmPassword ? Icons.visibility : Icons.visibility_off,
@@ -126,10 +126,10 @@ Widget build(BuildContext context) {
               obscureText: _obscureConfirmPassword,
               validator: (value) {
                 if (value == null || value.isEmpty) {
-                  return 'Please confirm your password';
+                  return 'Por favor confirma tu contraseña';
                 }
                 if (value != _passwordController.text) {
-                  return 'Passwords do not match';
+                  return 'Las contraseñas no coinciden';
                 }
                 return null;
               },
@@ -137,7 +137,7 @@ Widget build(BuildContext context) {
             const SizedBox(height: 20),
             ElevatedButton(
               onPressed: _register,
-              child: const Text('Register'),
+              child: const Text('Registrarse'),
             ),
           ],
         ),

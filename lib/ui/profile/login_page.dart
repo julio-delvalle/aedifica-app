@@ -36,8 +36,25 @@ Future<void> _login() async {
     }
   } catch (error) {
     // Handle error
+    String errorMessage = 'An error occurred';
+    if (error is AuthException) {
+      switch (error.message) {
+        case 'Invalid login credentials':
+          errorMessage = 'Correo o contraseña inválidos';
+          break;
+        case 'Email not confirmed':
+          errorMessage = 'Por favor verifica tu correo antes de iniciar sesión';
+          break;
+        case 'Invalid email':
+          errorMessage = 'Por favor ingresa un correo válido';
+          break;
+        case 'Password should be at least 6 characters':
+          errorMessage = 'La contraseña debe tener al menos 6 caracteres';
+          break;
+      }
+    }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Error: $error')),
+      SnackBar(content: Text(errorMessage)),
     );
   }
 }
@@ -45,7 +62,7 @@ Future<void> _login() async {
 @override
 Widget build(BuildContext context) {
   return Scaffold(
-    appBar: AppBar(title: const Text('Login')),
+    appBar: AppBar(title: const Text('Iniciar sesión')),
     body: Padding(
       padding: const EdgeInsets.all(16.0),
       child: Column(
@@ -53,24 +70,24 @@ Widget build(BuildContext context) {
         children: [
           TextField(
             controller: _emailController,
-            decoration: const InputDecoration(labelText: 'Email'),
+            decoration: const InputDecoration(labelText: 'Correo'),
           ),
           TextField(
             controller: _passwordController,
-            decoration: const InputDecoration(labelText: 'Password'),
+            decoration: const InputDecoration(labelText: 'Contraseña'),
             obscureText: true,
           ),
           const SizedBox(height: 20),
           ElevatedButton(
             onPressed: _login,
-            child: const Text('Login'),
+            child: const Text('Iniciar sesión'),
           ),
           const SizedBox(height: 20),
           TextButton(
             onPressed: () {
               Navigator.pushNamed(context, '/register');
             },
-            child: const Text('Don\'t have an account? Register here'),
+            child: const Text('¿No tienes una cuenta? Regístrate aquí'),
           ),
         ],
       ),
