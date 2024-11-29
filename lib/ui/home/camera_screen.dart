@@ -91,7 +91,7 @@ class _CameraScreenState extends State<CameraScreen> {
       // Define your API key and endpoint details
       final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
       final workspace = 'aedifica'; // Your workspace
-      final modelVersion = '2'; // Your model version
+      final modelVersion = '6'; // Your model version
 
       // Construct the URI with query parameters
       final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
@@ -115,7 +115,7 @@ class _CameraScreenState extends State<CameraScreen> {
         print('Success: $responseData');
 
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Se envió la imagen correctamente al ')),
+          SnackBar(content: Text('Se envió la imagen correctamente')),
         );
 
         // Show the response in an alert dialog
@@ -124,7 +124,7 @@ class _CameraScreenState extends State<CameraScreen> {
           context: context,
           builder: (BuildContext context) {
             return AlertDialog(
-              title: Text('Objetos detectados'),
+              title: Text('Objetos detectados (modelo $modelVersion)'),
               content: SingleChildScrollView(
                 child: Column(
                   children: foundObjects.entries.map((entry) {
