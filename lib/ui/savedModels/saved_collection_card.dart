@@ -1,15 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:camera_test_app/ui/models/saved_collection_model.dart';
+import 'package:camera_test_app/ui/savedModels/collection_detail_page.dart';
 
 class SavedCollectionCard extends StatelessWidget {
   final SavedCollection savedCollection;
 
-  const SavedCollectionCard({required this.savedCollection});
+  const SavedCollectionCard({required this.savedCollection, Key? key})
+      : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () {},
+      onTap: () {
+        // Navigate to CollectionDetailPage when tapped
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) =>
+                CollectionDetailPage(collection: savedCollection),
+          ),
+        );
+      },
       child: Card(
         elevation: 1.0,
         shape: RoundedRectangleBorder(
@@ -20,18 +31,26 @@ class SavedCollectionCard extends StatelessWidget {
           children: <Widget>[
             AspectRatio(
               aspectRatio: 18.0 / 12.0,
-              child: savedCollection.cover != null ? ClipRRect(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(4)),
-                child: savedCollection.cover!,
-              ) : ClipRRect(
-                  child: Image.network(
-                    'https://siman.vtexassets.com/arquivos/ids/5403797-800-800?v=638488161589300000&width=800&height=800&aspect=true',
-                    fit: BoxFit.cover,
-                  ),
+              child: savedCollection.coverImage != null
+                  ? ClipRRect(
+                borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(4)),
+                child: Image.network(
+                  savedCollection.coverImage!,
+                  fit: BoxFit.fitHeight,
+                ),
+              )
+                  : ClipRRect(
+                borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(4)),
+                child: Image.network(
+                  'https://siman.vtexassets.com/arquivos/ids/5403797-800-800?v=638488161589300000&width=800&height=800&aspect=true',
+                  fit: BoxFit.fitHeight,
+                ),
               ),
             ),
-            new Padding(
-              padding: EdgeInsets.fromLTRB(6, 6, 6, 6),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: <Widget>[
@@ -40,18 +59,29 @@ class SavedCollectionCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                     textAlign: TextAlign.center,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 18.0,
                       color: Colors.black,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  // Optionally include the description
+                  // Text(
+                  //   savedCollection.description,
+                  //   overflow: TextOverflow.ellipsis,
+                  //   maxLines: 1,
+                  //   textAlign: TextAlign.center,
+                  //   style: TextStyle(
+                  //     fontSize: 14.0,
+                  //     color: Colors.grey,
+                  //   ),
+                  // ),
                 ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
     );
   }
 }

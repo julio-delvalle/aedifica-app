@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image/image.dart' as img_lib;
+import 'dart:developer';
 
 
 class CameraScreen extends StatefulWidget {
@@ -67,23 +68,28 @@ class _CameraScreenState extends State<CameraScreen> {
     });
 
     try {
+      //                DESCOMENTAR ESTO SI VAMOS A HACER REZISE DE IMAGEN
       // Read the image as bytes and resize
+      // final bytes = await _image!.readAsBytes();
+      // final img = img_lib.decodeImage(bytes);
+      // if (img == null) throw Exception('Failed to decode image');
+      // final resized = img_lib.copyResize(
+      //   img,
+      //   width: 1500,
+      //   height: 1500,
+      //   interpolation: img_lib.Interpolation.linear
+      // );
+      // final resizedBytes = img_lib.encodeJpg(resized);
+      // // Encode the resized image to Base64
+      // String base64Image = base64Encode(resizedBytes);
+      
+      
+      //                DESCOMENTAR ESTO PARA MANDAR LA IMAGEN TAMAÑO ORIGINAL
       final bytes = await _image!.readAsBytes();
       final img = img_lib.decodeImage(bytes);
-      
       if (img == null) throw Exception('Failed to decode image');
-      
-      final resized = img_lib.copyResize(
-        img,
-        width: 1500,
-        height: 1500,
-        interpolation: img_lib.Interpolation.linear
-      );
-
-      final resizedBytes = img_lib.encodeJpg(resized);
-
-      // Encode the resized image to Base64
-      String base64Image = base64Encode(resizedBytes);
+      // Encode the original image bytes to Base64
+      String base64Image = base64Encode(bytes);
 
       // Optional: Print the Base64 string length to verify
       print('Base64 Image Length: ${base64Image.length}');
@@ -91,11 +97,11 @@ class _CameraScreenState extends State<CameraScreen> {
       // Define your API key and endpoint details
       final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
       final workspace = 'aedifica'; // Your workspace
-      final modelVersion = '6'; // Your model version
+      final modelVersion = '11'; // Your model version
 
       // Construct the URI with query parameters
       final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
-          .replace(queryParameters: {'api_key': apiKey});
+          .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.3', 'format': 'json'});
 
       // Send the POST request with application/x-www-form-urlencoded
       final response = await http.post(
@@ -112,7 +118,10 @@ class _CameraScreenState extends State<CameraScreen> {
         final responseData = jsonDecode(response.body);
 
         // Handle the JSON data as needed
-        print('Success: $responseData');
+        print(' =============================================== Success log: ===============================================');
+        // Use debugPrint with wrapWidth: null
+        // debugPrint('$responseData', wrapWidth: null);
+        log(response.body);
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Se envió la imagen correctamente')),
@@ -124,7 +133,7 @@ class _CameraScreenState extends State<CameraScreen> {
           context: context,
           builder: (BuildContext context) {
             return AlertDialog(
-              title: Text('Objetos detectados (modelo $modelVersion)'),
+              title: Text('Objetos detectados'),
               content: SingleChildScrollView(
                 child: Column(
                   children: foundObjects.entries.map((entry) {
