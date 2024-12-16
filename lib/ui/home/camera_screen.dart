@@ -55,7 +55,7 @@ class _CameraScreenState extends State<CameraScreen> {
 
   // Funcion para enviar la imagen a la API
 
-  Future<void> _sendImage() async {
+  Future<void> _sendImageOriginal() async {
     if (_image == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('No image selected')),
@@ -96,8 +96,8 @@ class _CameraScreenState extends State<CameraScreen> {
 
       // Define your API key and endpoint details
       final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
-      final workspace = 'aedifica'; // Your workspace
-      final modelVersion = '11'; // Your model version
+      final workspace = 'lego-brick-detector-xvqkq'; // Your workspace aedifica
+      final modelVersion = '2'; // Your model version 11
 
       // Construct the URI with query parameters
       final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
@@ -206,6 +206,213 @@ class _CameraScreenState extends State<CameraScreen> {
      }
   }
 
+  Future<void> _sendImage() async {
+    if (_image == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No image selected')),
+      );
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      // Read the image as bytes and decode it using image library
+      final bytes = await _image!.readAsBytes();
+      final img = img_lib.decodeImage(bytes);
+      if (img == null) throw Exception('Failed to decode image');
+
+      // Encode the original image bytes to Base64
+      String base64Image = base64Encode(bytes);
+
+      // Optional: Print the Base64 string length to verify
+      print('Base64 Image Length: ${base64Image.length}');
+
+      // Define your API key and endpoint details
+      final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
+      final workspace = 'lego-brick-detector-xvqkq'; // Your workspace
+      final modelVersion = '2'; // Model version 2
+
+      // Construct the URI with query parameters
+      final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
+          .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.3', 'format': 'json'});
+
+      // Send the POST request with application/x-www-form-urlencoded
+      final response = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: base64Image, // Sending the Base64 string as the body
+      );
+
+      // Check the response status
+      if (response.statusCode == 200) {
+        // Parse the JSON response
+        final responseData = jsonDecode(response.body);
+
+        // Handle the JSON data as needed
+        print('=============================================== Success log: ===============================================');
+        log(response.body);
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Image sent successfully')),
+        );
+
+        // Now, for each prediction, crop the image and send it to model version 4
+        List<Map<String, dynamic>> predictions = List<Map<String, dynamic>>.from(responseData['predictions'] ?? []);
+        List<Map<String, dynamic>> model4Results = []; // To store results from model version 4
+
+        for (var prediction in predictions) {
+          // Extract bounding box parameters
+          int x = prediction['x'].toInt();
+          int y = prediction['y'].toInt();
+          int width = prediction['width'].toInt();
+          int height = prediction['height'].toInt();
+
+          // In the prediction, x and y are the center of the bounding box.
+          // So to get the top-left corner:
+          int left = x - (width ~/ 2);
+          int top = y - (height ~/ 2);
+
+          // Ensure the coordinates are within the image bounds
+          left = left.clamp(0, img.width - 1);
+          top = top.clamp(0, img.height - 1);
+
+          // Ensure the width and height don't exceed image bounds
+          int right = (left + width).clamp(0, img.width);
+          int bottom = (top + height).clamp(0, img.height);
+
+          int croppedWidth = right - left;
+          int croppedHeight = bottom - top;
+
+          // Now crop the image
+          img_lib.Image croppedImage = img_lib.copyCrop(img, x:left, y:top, width:croppedWidth, height:croppedHeight);
+
+          // Encode the cropped image to Base64
+          List<int> croppedBytes = img_lib.encodeJpg(croppedImage);
+          String base64CroppedImage = base64Encode(croppedBytes);
+
+          // Now send the cropped image to model version 4
+          final workspaceAedifica = 'aedifica'; // Your workspace
+          final modelVersionAedifica = '4'; // Model version 11
+
+          // Construct the URI with query parameters for model version 4
+          final uri4 = Uri.parse('https://detect.roboflow.com/$workspaceAedifica/$modelVersionAedifica')
+              .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.3', 'format': 'json'});
+
+          // Send the POST request with application/x-www-form-urlencoded
+          final croppedResponse = await http.post(
+            uri4,
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: base64CroppedImage, // Sending the Base64 string as the body
+          );
+
+          // Handle the response from model version 4
+          if (croppedResponse.statusCode == 200) {
+            final croppedResponseData = jsonDecode(croppedResponse.body);
+            // Do something with croppedResponseData
+            print('Cropped image prediction: $croppedResponseData');
+            // Collect the results for further processing
+            model4Results.add(croppedResponseData);
+          } else {
+            print('Error from model version 4: ${croppedResponse.statusCode} - ${croppedResponse.body}');
+          }
+        }
+
+        // You can now use model4Results for further processing
+        // For example, decode detected items from model version 4
+        Map<String, int> foundObjectsModel4 = {};
+        for (var result in model4Results) {
+          Map<String, int> objects = _decodeDetectedItems(result);
+          // Merge the counts into foundObjectsModel4
+          objects.forEach((key, value) {
+            foundObjectsModel4[key] = (foundObjectsModel4[key] ?? 0) + value;
+          });
+        }
+
+        // Now you can use foundObjectsModel4 as needed, e.g., display in a dialog
+        foundObjects = foundObjectsModel4;
+
+        // Show the response in an alert dialog
+        showDialog(
+          context: context,
+          builder: (BuildContext context) {
+            return AlertDialog(
+              title: Text('Objetos detectados'),
+              content: SingleChildScrollView(
+                child: Column(
+                  children: foundObjects.entries.map((entry) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          CachedNetworkImage(
+                            imageUrl: AppConfig.getFullImageUrl('/lego_pieces/${entry.key}.png'),
+                            width: 80,
+                            height: 80,
+                            fit: BoxFit.contain,
+                            placeholder: (context, url) => const Center(
+                              child: CircularProgressIndicator(),
+                            ),
+                            errorWidget: (context, url, error) => const Icon(Icons.error),
+                          ),
+                          const Spacer(),
+                          Text(
+                            'Pieza ${entry.key}',
+                            style: const TextStyle(fontSize: 16),
+                          ),
+                          const Spacer(),
+                          Text(
+                            'x${entry.value}',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const Spacer(),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  child: Text('OK'),
+                  onPressed: () {
+                    Navigator.of(context).pop(); // Close the dialog
+                    _showModelsToBeBuilt(foundObjects);
+                  },
+                ),
+              ],
+            );
+          },
+        );
+      } else {
+        // Handle server errors
+        print('Error: ${response.statusCode} - ${response.body}');
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to upload image')),
+        );
+      }
+    } catch (e) {
+      // Handle any exceptions
+      print('Exception: $e');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('An error occurred')),
+      );
+    } finally {
+      setState(() {
+        _isLoading = false;
+      });
+    }
+  }
 
 
   // Funcion para parsear el JSON de la respuesta de la API
