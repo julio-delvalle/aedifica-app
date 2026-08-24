@@ -26,6 +26,7 @@ class _CameraScreenState extends State<CameraScreen> {
   Map<String, int> foundObjects = {};
   List<int> modelsCanBeBuilt = [];
   late Future<List<dynamic>> _futureModelsCanBeBuilt;
+  bool _useAdvancedModel = false;
 
 
 
@@ -96,12 +97,12 @@ class _CameraScreenState extends State<CameraScreen> {
 
       // Define your API key and endpoint details
       final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
-      final workspace = 'lego-brick-detector-xvqkq'; // Your workspace aedifica
-      final modelVersion = '2'; // Your model version 11
+      final workspace = 'aedifica'; // Your workspace aedifica
+      final modelVersion = '11'; // Your model version 11
 
       // Construct the URI with query parameters
       final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
-          .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.3', 'format': 'json'});
+          .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.5', 'format': 'json'});
 
       // Send the POST request with application/x-www-form-urlencoded
       final response = await http.post(
@@ -206,7 +207,7 @@ class _CameraScreenState extends State<CameraScreen> {
      }
   }
 
-  Future<void> _sendImage() async {
+  Future<void> _sendImageDoubleModel() async {
     if (_image == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('No image selected')),
@@ -261,35 +262,80 @@ class _CameraScreenState extends State<CameraScreen> {
           SnackBar(content: Text('Image sent successfully')),
         );
 
-        // Now, for each prediction, crop the image and send it to model version 4
+        // Now, for each prediction, crop the image with 10% margin and send it to model version 4
         List<Map<String, dynamic>> predictions = List<Map<String, dynamic>>.from(responseData['predictions'] ?? []);
-        List<Map<String, dynamic>> model4Results = []; // To store results from model version 4
+        Map<String, int> foundObjectsModel4 = {}; // To store unique detected classes
 
         for (var prediction in predictions) {
-          // Extract bounding box parameters
-          int x = prediction['x'].toInt();
-          int y = prediction['y'].toInt();
-          int width = prediction['width'].toInt();
-          int height = prediction['height'].toInt();
+          // Extract bounding box parameters as doubles for precision
+          double x = prediction['x'];
+          double y = prediction['y'];
+          double width = prediction['width'];
+          double height = prediction['height'];
 
-          // In the prediction, x and y are the center of the bounding box.
-          // So to get the top-left corner:
-          int left = x - (width ~/ 2);
-          int top = y - (height ~/ 2);
+          // Calculate 10% margin
+          double marginWidth = width * 0.1;
+          double marginHeight = height * 0.1;
+
+          // Adjusted bounding box with margin
+          double left = x - (width / 2) - marginWidth;
+          double top = y - (height / 2) - marginHeight;
+          double right = x + (width / 2) + marginWidth;
+          double bottom = y + (height / 2) + marginHeight;
 
           // Ensure the coordinates are within the image bounds
-          left = left.clamp(0, img.width - 1);
-          top = top.clamp(0, img.height - 1);
+          left = left.clamp(0.0, img.width.toDouble());
+          top = top.clamp(0.0, img.height.toDouble());
+          right = right.clamp(0.0, img.width.toDouble());
+          bottom = bottom.clamp(0.0, img.height.toDouble());
 
-          // Ensure the width and height don't exceed image bounds
-          int right = (left + width).clamp(0, img.width);
-          int bottom = (top + height).clamp(0, img.height);
+          // Calculate new width and height
+          double croppedWidth = right - left;
+          double croppedHeight = bottom - top;
 
-          int croppedWidth = right - left;
-          int croppedHeight = bottom - top;
+          // Convert to integers for cropping
+          int leftInt = left.toInt();
+          int topInt = top.toInt();
+          int croppedWidthInt = croppedWidth.toInt();
+          int croppedHeightInt = croppedHeight.toInt();
 
           // Now crop the image
-          img_lib.Image croppedImage = img_lib.copyCrop(img, x:left, y:top, width:croppedWidth, height:croppedHeight);
+          img_lib.Image croppedImage = img_lib.copyCrop(img, x: leftInt, y: topInt, width: croppedWidthInt, height: croppedHeightInt);
+
+          // // Before sending cropped image to model version 4, display it to the user and wait for 'OK'
+          // // Convert the cropped image to bytes for display
+          // List<int> displayCroppedBytes = img_lib.encodePng(croppedImage);
+          //
+          // // Now, create an Image widget using the bytes
+          // Widget croppedImageWidget = Image.memory(Uint8List.fromList(displayCroppedBytes));
+          //
+          // // Await user confirmation
+          // await showDialog(
+          //   context: context,
+          //   builder: (BuildContext context) {
+          //     return AlertDialog(
+          //       title: Text('Cropped Image with Margin'),
+          //       content: SingleChildScrollView(
+          //         child: Column(
+          //           mainAxisSize: MainAxisSize.min,
+          //           children: [
+          //             croppedImageWidget,
+          //             SizedBox(height: 20),
+          //             Text('Do you want to send this image to the model?'),
+          //           ],
+          //         ),
+          //       ),
+          //       actions: [
+          //         TextButton(
+          //           child: Text('OK'),
+          //           onPressed: () {
+          //             Navigator.of(context).pop(); // Close the dialog
+          //           },
+          //         ),
+          //       ],
+          //     );
+          //   },
+          // );
 
           // Encode the cropped image to Base64
           List<int> croppedBytes = img_lib.encodeJpg(croppedImage);
@@ -297,11 +343,11 @@ class _CameraScreenState extends State<CameraScreen> {
 
           // Now send the cropped image to model version 4
           final workspaceAedifica = 'aedifica'; // Your workspace
-          final modelVersionAedifica = '4'; // Model version 11
+          final modelVersionAedifica = '3'; // Model version 2 (la que se entrenó solo con imagenes individuales)
 
           // Construct the URI with query parameters for model version 4
           final uri4 = Uri.parse('https://detect.roboflow.com/$workspaceAedifica/$modelVersionAedifica')
-              .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.3', 'format': 'json'});
+              .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.7', 'format': 'json'});
 
           // Send the POST request with application/x-www-form-urlencoded
           final croppedResponse = await http.post(
@@ -315,24 +361,23 @@ class _CameraScreenState extends State<CameraScreen> {
           // Handle the response from model version 4
           if (croppedResponse.statusCode == 200) {
             final croppedResponseData = jsonDecode(croppedResponse.body);
-            // Do something with croppedResponseData
             print('Cropped image prediction: $croppedResponseData');
-            // Collect the results for further processing
-            model4Results.add(croppedResponseData);
-          } else {
-            print('Error from model version 4: ${croppedResponse.statusCode} - ${croppedResponse.body}');
-          }
-        }
 
-        // You can now use model4Results for further processing
-        // For example, decode detected items from model version 4
-        Map<String, int> foundObjectsModel4 = {};
-        for (var result in model4Results) {
-          Map<String, int> objects = _decodeDetectedItems(result);
-          // Merge the counts into foundObjectsModel4
-          objects.forEach((key, value) {
-            foundObjectsModel4[key] = (foundObjectsModel4[key] ?? 0) + value;
-          });
+            // Extract the first prediction
+            List<dynamic> predictionsModel4 = croppedResponseData['predictions'] ?? [];
+            if (predictionsModel4.isNotEmpty) {
+              var firstPrediction = predictionsModel4[0];
+              print(firstPrediction);
+              String predictedClass = firstPrediction['class'].toString();
+
+              // If not already in foundObjectsModel4, add it
+              foundObjectsModel4[predictedClass] = (foundObjectsModel4[predictedClass] ?? 0) + 1;
+              print("======= found objects model $modelVersionAedifica: ");
+              print(foundObjectsModel4);
+            }
+          } else {
+            print('Error from aedifica model: ${croppedResponse.statusCode} - ${croppedResponse.body}');
+          }
         }
 
         // Now you can use foundObjectsModel4 as needed, e.g., display in a dialog
@@ -629,28 +674,31 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         title: Text('Inicio'),
       ),
-      body: SingleChildScrollView( // Add scroll capability
+      body: SingleChildScrollView(
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _image == null ? 
-                  const Text('¡Toma una foto o elige una de tu galería para comenzar!', 
-                    softWrap: true, 
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ) 
-              :
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.of(context).size.height * 0.5, // 50% of screen height
-                      maxWidth: MediaQuery.of(context).size.width * 0.9, // 90% of screen width
-                    ),
-                    child: Image.file(
-                      _image!,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
+              _image == null
+                  ? const Text(
+                '¡Toma una foto o elige una de tu galería para comenzar!',
+                softWrap: true,
+                textAlign: TextAlign.center,
+                style:
+                TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              )
+                  : ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight:
+                  MediaQuery.of(context).size.height * 0.5, // 50% of screen height
+                  maxWidth:
+                  MediaQuery.of(context).size.width * 0.9, // 90% of screen width
+                ),
+                child: Image.file(
+                  _image!,
+                  fit: BoxFit.contain,
+                ),
+              ),
               SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -671,12 +719,32 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
                 ],
               ),
               SizedBox(height: 20),
+              // Add the SwitchListTile here
+              SwitchListTile(
+                title: Text('Usar modelo avanzado (más lento)'),
+                value: _useAdvancedModel,
+                onChanged: (bool value) {
+                  setState(() {
+                    _useAdvancedModel = value;
+                  });
+                },
+              ),
+              SizedBox(height: 10),
               _isLoading
-                ? CircularProgressIndicator()
-                : ElevatedButton(
-                    onPressed: _sendImage,
-                    child: Text('Buscar modelos'),
-                  ),
+                  ? CircularProgressIndicator()
+                  : ElevatedButton(
+                onPressed:
+                _image != null // Ensure an image is selected before allowing to press the button
+                    ? () {
+                  if (_useAdvancedModel) {
+                    _sendImageDoubleModel();
+                  } else {
+                    _sendImageOriginal();
+                  }
+                }
+                    : null,
+                child: Text('Buscar modelos'),
+              ),
             ],
           ),
         ),
