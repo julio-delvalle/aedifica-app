@@ -1,4 +1,5 @@
 import 'package:camera_test_app/ui/bottom_navbar.dart';
+import 'package:camera_test_app/ui/inventory/inventory_page.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -82,6 +83,36 @@ class ProfilePage extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16.0),
           child: Column(
             children: [
+              InkWell(
+                onTap: () {
+                  // Pushed on this tab's navigator so the bottom bar stays.
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => const InventoryPage(),
+                    ),
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 16.0),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: Colors.grey, width: 0.5),
+                    ),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.inventory_2),
+                      SizedBox(width: 16),
+                      Text(
+                        'Mi inventario',
+                        style: TextStyle(fontSize: 16),
+                      ),
+                      Spacer(),
+                      Icon(Icons.chevron_right),
+                    ],
+                  ),
+                ),
+              ),
               InkWell(
                 onTap: () {
                   // Add your navigation logic here
