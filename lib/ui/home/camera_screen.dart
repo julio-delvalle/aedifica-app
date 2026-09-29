@@ -1,20 +1,17 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:camera_test_app/config/app_config.dart';
+import 'package:camera_test_app/data/catalog_repository.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
 import 'package:camera_test_app/ui/widgets/lego_build_card.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image/image.dart' as img_lib;
 import 'dart:developer';
 
-
 class CameraScreen extends StatefulWidget {
-
   @override
   _CameraScreenState createState() => _CameraScreenState();
 }
@@ -22,22 +19,19 @@ class CameraScreen extends StatefulWidget {
 class _CameraScreenState extends State<CameraScreen> {
   File? _image;
   final ImagePicker _picker = ImagePicker();
+  final CatalogRepository _catalogRepository = CatalogRepository();
   bool _isLoading = false;
   Map<String, int> foundObjects = {};
-  List<int> modelsCanBeBuilt = [];
-  late Future<List<dynamic>> _futureModelsCanBeBuilt;
+  List<CatalogBuild> modelsCanBeBuilt = [];
+  late Future<List<CatalogBuild>> _futureModelsCanBeBuilt;
   bool _useAdvancedModel = false;
-
-
-
-
 
   // Funciones para tomar foto y elegir de la galería
 
   Future<void> _takePhoto() async {
     final pickedFile = await _picker.pickImage(source: ImageSource.camera);
 
-    if(pickedFile != null) {
+    if (pickedFile != null) {
       setState(() {
         _image = File(pickedFile.path);
       });
@@ -47,7 +41,7 @@ class _CameraScreenState extends State<CameraScreen> {
   Future<void> _chooseFromGallery() async {
     final pickedFile = await _picker.pickImage(source: ImageSource.gallery);
 
-    if(pickedFile != null) {
+    if (pickedFile != null) {
       setState(() {
         _image = File(pickedFile.path);
       });
@@ -60,6 +54,15 @@ class _CameraScreenState extends State<CameraScreen> {
     if (_image == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('No image selected')),
+      );
+      return;
+    }
+
+    if (AppConfig.roboflowApiKey.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text(
+                'Falta configurar ROBOFLOW_API_KEY para poder detectar piezas.')),
       );
       return;
     }
@@ -83,8 +86,7 @@ class _CameraScreenState extends State<CameraScreen> {
       // final resizedBytes = img_lib.encodeJpg(resized);
       // // Encode the resized image to Base64
       // String base64Image = base64Encode(resizedBytes);
-      
-      
+
       //                DESCOMENTAR ESTO PARA MANDAR LA IMAGEN TAMAÑO ORIGINAL
       final bytes = await _image!.readAsBytes();
       final img = img_lib.decodeImage(bytes);
@@ -96,13 +98,18 @@ class _CameraScreenState extends State<CameraScreen> {
       print('Base64 Image Length: ${base64Image.length}');
 
       // Define your API key and endpoint details
-      final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
+      final apiKey = AppConfig.roboflowApiKey;
       final workspace = 'aedifica'; // Your workspace aedifica
       final modelVersion = '11'; // Your model version 11
 
       // Construct the URI with query parameters
-      final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
-          .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.5', 'format': 'json'});
+      final uri =
+          Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
+              .replace(queryParameters: {
+        'api_key': apiKey,
+        'confidence': '0.5',
+        'format': 'json'
+      });
 
       // Send the POST request with application/x-www-form-urlencoded
       final response = await http.post(
@@ -119,7 +126,8 @@ class _CameraScreenState extends State<CameraScreen> {
         final responseData = jsonDecode(response.body);
 
         // Handle the JSON data as needed
-        print(' =============================================== Success log: ===============================================');
+        print(
+            ' =============================================== Success log: ===============================================');
         // Use debugPrint with wrapWidth: null
         // debugPrint('$responseData', wrapWidth: null);
         log(response.body);
@@ -143,14 +151,19 @@ class _CameraScreenState extends State<CameraScreen> {
                       child: Row(
                         children: [
                           CachedNetworkImage(
-                            imageUrl: AppConfig.getFullImageUrl('/lego_pieces/${entry.key}.png'),
+                            imageUrl: AppConfig.catalogAssetUrl(
+                                'parts/${entry.key}.png'),
                             width: 80,
                             height: 80,
                             fit: BoxFit.contain,
                             placeholder: (context, url) => const Center(
                               child: CircularProgressIndicator(),
                             ),
-                            errorWidget: (context, url, error) => const Icon(Icons.error),
+                            errorWidget: (context, url, error) =>
+                                CachedNetworkImage(
+                              imageUrl: AppConfig.catalogAssetUrl(null),
+                              fit: BoxFit.contain,
+                            ),
                           ),
                           const Spacer(),
                           Text(
@@ -184,8 +197,6 @@ class _CameraScreenState extends State<CameraScreen> {
             );
           },
         );
-
-
       } else {
         // Handle server errors
         print('Error: ${response.statusCode} - ${response.body}');
@@ -201,16 +212,25 @@ class _CameraScreenState extends State<CameraScreen> {
         SnackBar(content: Text('An error occurred')),
       );
     } finally {
-       setState(() {
-         _isLoading = false;
-       });
-     }
+      setState(() {
+        _isLoading = false;
+      });
+    }
   }
 
   Future<void> _sendImageDoubleModel() async {
     if (_image == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('No image selected')),
+      );
+      return;
+    }
+
+    if (AppConfig.roboflowApiKey.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text(
+                'Falta configurar ROBOFLOW_API_KEY para poder detectar piezas.')),
       );
       return;
     }
@@ -232,13 +252,18 @@ class _CameraScreenState extends State<CameraScreen> {
       print('Base64 Image Length: ${base64Image.length}');
 
       // Define your API key and endpoint details
-      final apiKey = 'GieaCkX0VOqdFvB5SAc5'; // Replace with your actual API key
+      final apiKey = AppConfig.roboflowApiKey;
       final workspace = 'lego-brick-detector-xvqkq'; // Your workspace
       final modelVersion = '2'; // Model version 2
 
       // Construct the URI with query parameters
-      final uri = Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
-          .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.3', 'format': 'json'});
+      final uri =
+          Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
+              .replace(queryParameters: {
+        'api_key': apiKey,
+        'confidence': '0.3',
+        'format': 'json'
+      });
 
       // Send the POST request with application/x-www-form-urlencoded
       final response = await http.post(
@@ -255,7 +280,8 @@ class _CameraScreenState extends State<CameraScreen> {
         final responseData = jsonDecode(response.body);
 
         // Handle the JSON data as needed
-        print('=============================================== Success log: ===============================================');
+        print(
+            '=============================================== Success log: ===============================================');
         log(response.body);
 
         ScaffoldMessenger.of(context).showSnackBar(
@@ -263,8 +289,10 @@ class _CameraScreenState extends State<CameraScreen> {
         );
 
         // Now, for each prediction, crop the image with 10% margin and send it to model version 4
-        List<Map<String, dynamic>> predictions = List<Map<String, dynamic>>.from(responseData['predictions'] ?? []);
-        Map<String, int> foundObjectsModel4 = {}; // To store unique detected classes
+        List<Map<String, dynamic>> predictions =
+            List<Map<String, dynamic>>.from(responseData['predictions'] ?? []);
+        Map<String, int> foundObjectsModel4 =
+            {}; // To store unique detected classes
 
         for (var prediction in predictions) {
           // Extract bounding box parameters as doubles for precision
@@ -300,7 +328,11 @@ class _CameraScreenState extends State<CameraScreen> {
           int croppedHeightInt = croppedHeight.toInt();
 
           // Now crop the image
-          img_lib.Image croppedImage = img_lib.copyCrop(img, x: leftInt, y: topInt, width: croppedWidthInt, height: croppedHeightInt);
+          img_lib.Image croppedImage = img_lib.copyCrop(img,
+              x: leftInt,
+              y: topInt,
+              width: croppedWidthInt,
+              height: croppedHeightInt);
 
           // // Before sending cropped image to model version 4, display it to the user and wait for 'OK'
           // // Convert the cropped image to bytes for display
@@ -343,11 +375,17 @@ class _CameraScreenState extends State<CameraScreen> {
 
           // Now send the cropped image to model version 4
           final workspaceAedifica = 'aedifica'; // Your workspace
-          final modelVersionAedifica = '3'; // Model version 2 (la que se entrenó solo con imagenes individuales)
+          final modelVersionAedifica =
+              '3'; // Model version 2 (la que se entrenó solo con imagenes individuales)
 
           // Construct the URI with query parameters for model version 4
-          final uri4 = Uri.parse('https://detect.roboflow.com/$workspaceAedifica/$modelVersionAedifica')
-              .replace(queryParameters: {'api_key': apiKey, 'confidence': '0.7', 'format': 'json'});
+          final uri4 = Uri.parse(
+                  'https://detect.roboflow.com/$workspaceAedifica/$modelVersionAedifica')
+              .replace(queryParameters: {
+            'api_key': apiKey,
+            'confidence': '0.7',
+            'format': 'json'
+          });
 
           // Send the POST request with application/x-www-form-urlencoded
           final croppedResponse = await http.post(
@@ -364,19 +402,22 @@ class _CameraScreenState extends State<CameraScreen> {
             print('Cropped image prediction: $croppedResponseData');
 
             // Extract the first prediction
-            List<dynamic> predictionsModel4 = croppedResponseData['predictions'] ?? [];
+            List<dynamic> predictionsModel4 =
+                croppedResponseData['predictions'] ?? [];
             if (predictionsModel4.isNotEmpty) {
               var firstPrediction = predictionsModel4[0];
               print(firstPrediction);
               String predictedClass = firstPrediction['class'].toString();
 
               // If not already in foundObjectsModel4, add it
-              foundObjectsModel4[predictedClass] = (foundObjectsModel4[predictedClass] ?? 0) + 1;
+              foundObjectsModel4[predictedClass] =
+                  (foundObjectsModel4[predictedClass] ?? 0) + 1;
               print("======= found objects model $modelVersionAedifica: ");
               print(foundObjectsModel4);
             }
           } else {
-            print('Error from aedifica model: ${croppedResponse.statusCode} - ${croppedResponse.body}');
+            print(
+                'Error from aedifica model: ${croppedResponse.statusCode} - ${croppedResponse.body}');
           }
         }
 
@@ -397,14 +438,19 @@ class _CameraScreenState extends State<CameraScreen> {
                       child: Row(
                         children: [
                           CachedNetworkImage(
-                            imageUrl: AppConfig.getFullImageUrl('/lego_pieces/${entry.key}.png'),
+                            imageUrl: AppConfig.catalogAssetUrl(
+                                'parts/${entry.key}.png'),
                             width: 80,
                             height: 80,
                             fit: BoxFit.contain,
                             placeholder: (context, url) => const Center(
                               child: CircularProgressIndicator(),
                             ),
-                            errorWidget: (context, url, error) => const Icon(Icons.error),
+                            errorWidget: (context, url, error) =>
+                                CachedNetworkImage(
+                              imageUrl: AppConfig.catalogAssetUrl(null),
+                              fit: BoxFit.contain,
+                            ),
                           ),
                           const Spacer(),
                           Text(
@@ -459,112 +505,67 @@ class _CameraScreenState extends State<CameraScreen> {
     }
   }
 
-
   // Funcion para parsear el JSON de la respuesta de la API
   Map<String, int> _decodeDetectedItems(Map<String, dynamic> responseData) {
-  Map<String, int> pieceCount = {};
-  List<dynamic> predictions = responseData['predictions'] ?? [];
+    Map<String, int> pieceCount = {};
+    List<dynamic> predictions = responseData['predictions'] ?? [];
 
-  for (var prediction in predictions) {
-    String pieceId = prediction['class'].toString();
-    // Increment the count for this piece ID, or initialize it to 1 if it's the first occurrence
-    pieceCount[pieceId] = (pieceCount[pieceId] ?? 0) + 1;
+    for (var prediction in predictions) {
+      String pieceId = prediction['class'].toString();
+      // Increment the count for this piece ID, or initialize it to 1 if it's the first occurrence
+      pieceCount[pieceId] = (pieceCount[pieceId] ?? 0) + 1;
+    }
+
+    return pieceCount;
   }
 
-  return pieceCount;
-}
-
-
-Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
-  try {
-    setState(() {
-      _isLoading = true;
-    });
-
-    print("Dentro de showModelsToBeBuilt, foundObjects: $foundObjects");
-    modelsCanBeBuilt = [];
-
-    if(foundObjects.isEmpty) {
-      print("No se encontraron objetos");
+  Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
+    try {
       setState(() {
-        modelsCanBeBuilt = [];
+        _isLoading = true;
+      });
+
+      print("Dentro de showModelsToBeBuilt, foundObjects: $foundObjects");
+      modelsCanBeBuilt = [];
+
+      if (foundObjects.isEmpty) {
+        print("No se encontraron objetos");
+        setState(() {
+          modelsCanBeBuilt = [];
+          _isLoading = false;
+        });
+        _loadFilteredModels(modelsCanBeBuilt);
+
+        return;
+      }
+
+      // Fetch every build with its BOM in one round trip, then filter
+      // client-side — with only 13 builds/26 requirements this avoids the
+      // per-model N+1 queries the previous per-piece lookup used.
+      final builds = await _catalogRepository.listBuilds();
+      final validModels = CatalogRepository.findCompatibleBuilds(
+        builds: builds,
+        availableQuantities: foundObjects,
+      );
+
+      modelsCanBeBuilt = validModels;
+
+      setState(() {
+        modelsCanBeBuilt = validModels;
         _isLoading = false;
       });
       _loadFilteredModels(modelsCanBeBuilt);
-
-      return;
+    } catch (e) {
+      print("Error: $e");
+      setState(() {
+        _isLoading = false;
+      });
     }
-
-    final supabase = Supabase.instance.client;
-
-    // First, get all models that contain ANY of the found pieces
-    final response = await supabase
-      .from('lego_model_pieces')
-      .select('model_id, piece_id, quantity')
-      .inFilter('piece_id', foundObjects.keys.toList());
-
-    // Group the response by model_id
-    Map<int, Map<String, int>> modelPieces = {};
-    for (var row in response) {
-      int modelId = row['model_id'];
-      String pieceId = row['piece_id'].toString();
-      int quantity = row['quantity'];
-
-      modelPieces[modelId] = modelPieces[modelId] ?? {};
-      modelPieces[modelId]![pieceId] = quantity;
-    }
-
-    // Check each model if it can be built with the found pieces
-    List<int> validModels = [];
-    for (var entry in modelPieces.entries) {
-      int modelId = entry.key;
-      Map<String, int> requiredPieces = entry.value;
-      bool canBuild = true;
-
-      // Get all required pieces for this model
-      final modelRequirements = await supabase
-        .from('lego_model_pieces')
-        .select('piece_id, quantity')
-        .eq('model_id', modelId);
-
-      // Check if we have enough of each required piece
-      for (var requirement in modelRequirements) {
-        String pieceId = requirement['piece_id'].toString();
-        int requiredQuantity = requirement['quantity'];
-        
-        // If we don't have the piece or don't have enough quantity
-        if (!foundObjects.containsKey(pieceId) || 
-            (foundObjects[pieceId] ?? 0) < requiredQuantity) {
-          canBuild = false;
-          break;
-        }
-      }
-
-      if (canBuild) {
-        validModels.add(modelId);
-      }
-    }
-
-    modelsCanBeBuilt = validModels;
-
-    setState(() {
-      modelsCanBeBuilt = validModels;
-      _isLoading = false;
-    });
-    _loadFilteredModels(modelsCanBeBuilt);
-  } catch (e) {
-    print("Error: $e");
-    setState(() {
-      _isLoading = false;
-    });
   }
-}
 
+  Future<void> _loadFilteredModels(List<CatalogBuild> modelsCanBeBuilt) async {
+    _futureModelsCanBeBuilt = Future.value(modelsCanBeBuilt);
 
-  Future<void> _loadFilteredModels(modelsCanBeBuilt) async {
-    _futureModelsCanBeBuilt = Supabase.instance.client
-        .rpc('get_filtered_models_with_pieces_count', params: {'model_ids': modelsCanBeBuilt});  // función ya devuelve modelos filtrados
-    
     // SOLO PRINT:
     _futureModelsCanBeBuilt.then((models) {
       print("Models that can be built:");
@@ -575,97 +576,91 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
       print("Error fetching models: $error");
     });
 
-
     setState(() {});
 
-
     showModalBottomSheet(
-    context: context,
-    isScrollControlled: true, // This allows the bottom sheet to be larger
-    backgroundColor: Colors.transparent,
-    builder: (BuildContext context) {
-      return DraggableScrollableSheet(
-        initialChildSize: 0.6, // Initial height (60% of screen)
-        minChildSize: 0.2, // Minimum height when dragged down
-        maxChildSize: 0.9, // Maximum height when dragged up
-        builder: (context, scrollController) {
-          return Container(
-            decoration: BoxDecoration(
-              color: Theme.of(context).scaffoldBackgroundColor,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: Column(
-              children: [
-                // Handle bar at the top
-                Container(
-                  margin: EdgeInsets.symmetric(vertical: 10),
-                  height: 4,
-                  width: 40,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
+      context: context,
+      isScrollControlled: true, // This allows the bottom sheet to be larger
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext context) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.6, // Initial height (60% of screen)
+          minChildSize: 0.2, // Minimum height when dragged down
+          maxChildSize: 0.9, // Maximum height when dragged up
+          builder: (context, scrollController) {
+            return Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Column(
+                children: [
+                  // Handle bar at the top
+                  Container(
+                    margin: EdgeInsets.symmetric(vertical: 10),
+                    height: 4,
+                    width: 40,
+                    decoration: BoxDecoration(
+                      color: Colors.grey[300],
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-                // Title
-                Padding(
-                  padding: const EdgeInsets.all(16.0),
-                  child: Text(
-                    'Modelos que puedes construir',
-                    style: Theme.of(context).textTheme.titleLarge,
+                  // Title
+                  Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: Text(
+                      'Modelos que puedes construir',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                   ),
-                ),
-                // List of models
-                Expanded(
-                  child: FutureBuilder<List<dynamic>>(
-                    future: _futureModelsCanBeBuilt,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return Center(child: CircularProgressIndicator());
-                      }
+                  // List of models
+                  Expanded(
+                    child: FutureBuilder<List<CatalogBuild>>(
+                      future: _futureModelsCanBeBuilt,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState ==
+                            ConnectionState.waiting) {
+                          return Center(child: CircularProgressIndicator());
+                        }
 
-                      if (snapshot.hasError) {
-                        return Center(
-                          child: Text('Error: ${snapshot.error}'),
-                        );
-                      }
-
-                      if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16.0),
-                            child: Text('No se encontraron modelos que se puedan construir con las piezas encontradas.'),
-                          ),
-                        );
-                      }
-
-                      final models = snapshot.data!;
-                      return ListView.builder(
-                        cacheExtent: 9999,
-                        itemCount: models.length,
-                        itemBuilder: ((context, index) {
-                          final legoModel = models[index];
-                          return LegoBuildCard(
-                            legoBuild: LegoBuild(id: legoModel['id'], name: legoModel['name'], coverImage:AppConfig.getFullImageUrl(legoModel['cover_image']), originalUrl: legoModel['original_url'], manualUrl: legoModel['manual_url'], description: legoModel['description'], numPieces: legoModel['total_pieces'])
+                        if (snapshot.hasError) {
+                          return Center(
+                            child: Text('Error: ${snapshot.error}'),
                           );
-                        }),
-                      );
-                    },
+                        }
+
+                        if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                          return Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16.0),
+                              child: Text(
+                                  'No se encontraron modelos que se puedan construir con las piezas encontradas.'),
+                            ),
+                          );
+                        }
+
+                        final models = snapshot.data!;
+                        return ListView.builder(
+                          cacheExtent: 9999,
+                          itemCount: models.length,
+                          itemBuilder: ((context, index) {
+                            final legoModel = models[index];
+                            return LegoBuildCard(
+                              legoBuild: LegoBuild.fromCatalogBuild(legoModel),
+                            );
+                          }),
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
-      );
-    },
-  );
-
-
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
   }
-
-
-
-
 
   @override
   Widget build(BuildContext context) {
@@ -681,24 +676,24 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
             children: [
               _image == null
                   ? const Text(
-                '¡Toma una foto o elige una de tu galería para comenzar!',
-                softWrap: true,
-                textAlign: TextAlign.center,
-                style:
-                TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              )
+                      '¡Toma una foto o elige una de tu galería para comenzar!',
+                      softWrap: true,
+                      textAlign: TextAlign.center,
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    )
                   : ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight:
-                  MediaQuery.of(context).size.height * 0.5, // 50% of screen height
-                  maxWidth:
-                  MediaQuery.of(context).size.width * 0.9, // 90% of screen width
-                ),
-                child: Image.file(
-                  _image!,
-                  fit: BoxFit.contain,
-                ),
-              ),
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.of(context).size.height *
+                            0.5, // 50% of screen height
+                        maxWidth: MediaQuery.of(context).size.width *
+                            0.9, // 90% of screen width
+                      ),
+                      child: Image.file(
+                        _image!,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
               SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -733,18 +728,18 @@ Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
               _isLoading
                   ? CircularProgressIndicator()
                   : ElevatedButton(
-                onPressed:
-                _image != null // Ensure an image is selected before allowing to press the button
-                    ? () {
-                  if (_useAdvancedModel) {
-                    _sendImageDoubleModel();
-                  } else {
-                    _sendImageOriginal();
-                  }
-                }
-                    : null,
-                child: Text('Buscar modelos'),
-              ),
+                      onPressed: _image !=
+                              null // Ensure an image is selected before allowing to press the button
+                          ? () {
+                              if (_useAdvancedModel) {
+                                _sendImageDoubleModel();
+                              } else {
+                                _sendImageOriginal();
+                              }
+                            }
+                          : null,
+                      child: Text('Buscar modelos'),
+                    ),
             ],
           ),
         ),

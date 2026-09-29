@@ -1,3 +1,4 @@
+import 'package:camera_test_app/data/catalog_repository.dart';
 import 'package:camera_test_app/ui/models/saved_collection_model.dart';
 import 'package:camera_test_app/ui/savedModels/saved_collection_card.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ class SavedModelsPage extends StatefulWidget {
 }
 
 class _SavedModelsPageState extends State<SavedModelsPage> {
+  final CatalogRepository _catalogRepository = CatalogRepository();
   List<SavedCollection> savedCollections = [];
 
   @override
@@ -26,13 +28,12 @@ class _SavedModelsPageState extends State<SavedModelsPage> {
     if (user != null) {
       // Fetch models
       try {
-        final client = Supabase.instance.client;
-        final models = await client.rpc('get_models_with_pieces_count');
+        final builds = await _catalogRepository.listBuilds();
 
         // Define models for each collection
         Map<String, List<String>> collectionModelNames = {
           'Naturaleza': ['Tree', 'Cactus In Pot', 'Mushroom'],
-          'Animales': ['Dogiphant', 'Penguin', 'Duck', 'Duck'],
+          'Animales': ['Dogiphant', 'Penguin', 'Duck', 'Duck 2'],
         };
 
         // Create savedCollections
@@ -40,14 +41,11 @@ class _SavedModelsPageState extends State<SavedModelsPage> {
 
         collectionModelNames.forEach((collectionName, modelNames) {
           // Filter models for this collection
-          List<dynamic> filteredModels = [];
+          List<CatalogBuild> filteredModels = [];
 
           // Handle duplicates
           for (String modelName in modelNames) {
-            var model = models.firstWhere(
-                  (m) => m['name'] == modelName,
-              orElse: () => null,
-            );
+            final model = CatalogRepository.findByName(builds, modelName);
             if (model != null) {
               filteredModels.add(model);
             }
@@ -57,7 +55,7 @@ class _SavedModelsPageState extends State<SavedModelsPage> {
           String? coverImage;
           if (filteredModels.isNotEmpty) {
             var firstModel = filteredModels.first;
-            coverImage = AppConfig.getFullImageUrl(firstModel['cover_image']);
+            coverImage = AppConfig.catalogAssetUrl(firstModel.coverImagePath);
           }
 
           // Create SavedCollection instance
@@ -86,7 +84,6 @@ class _SavedModelsPageState extends State<SavedModelsPage> {
   @override
   Widget build(BuildContext context) {
     final user = Supabase.instance.client.auth.currentUser;
-    print('User: $user');
 
     return Scaffold(
       appBar: AppBar(
@@ -95,28 +92,29 @@ class _SavedModelsPageState extends State<SavedModelsPage> {
       ),
       body: user == null
           ? const Center(
-        child: Text(
-          '¡Para guardar colecciones, debes iniciar sesión!',
-          style: TextStyle(fontSize: 16),
-          textAlign: TextAlign.center,
-        ),
-      )
+              child: Text(
+                '¡Para guardar colecciones, debes iniciar sesión!',
+                style: TextStyle(fontSize: 16),
+                textAlign: TextAlign.center,
+              ),
+            )
           : savedCollections.isEmpty
-          ? const Center(
-        child: CircularProgressIndicator(), // Show a loading indicator while collections are being fetched
-      )
-          : GridView.count(
-        crossAxisCount: 2,
-        padding: const EdgeInsets.all(4.0),
-        childAspectRatio: 8.0 / 9.0,
-        children: savedCollections
-            .map(
-              (savedCollection) => SavedCollectionCard(
-            savedCollection: savedCollection,
-          ),
-        )
-            .toList(),
-      ),
+              ? const Center(
+                  child:
+                      CircularProgressIndicator(), // Show a loading indicator while collections are being fetched
+                )
+              : GridView.count(
+                  crossAxisCount: 2,
+                  padding: const EdgeInsets.all(4.0),
+                  childAspectRatio: 8.0 / 9.0,
+                  children: savedCollections
+                      .map(
+                        (savedCollection) => SavedCollectionCard(
+                          savedCollection: savedCollection,
+                        ),
+                      )
+                      .toList(),
+                ),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:camera_test_app/config/app_config.dart';
 import 'package:camera_test_app/ui/models/saved_collection_model.dart';
 import 'package:camera_test_app/ui/savedModels/collection_detail_page.dart';
 
@@ -33,21 +34,21 @@ class SavedCollectionCard extends StatelessWidget {
               aspectRatio: 18.0 / 12.0,
               child: savedCollection.coverImage != null
                   ? ClipRRect(
-                borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(4)),
-                child: Image.network(
-                  savedCollection.coverImage!,
-                  fit: BoxFit.fitHeight,
-                ),
-              )
+                      borderRadius:
+                          const BorderRadius.vertical(top: Radius.circular(4)),
+                      child: Image.network(
+                        savedCollection.coverImage!,
+                        fit: BoxFit.fitHeight,
+                      ),
+                    )
                   : ClipRRect(
-                borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(4)),
-                child: Image.network(
-                  'https://siman.vtexassets.com/arquivos/ids/5403797-800-800?v=638488161589300000&width=800&height=800&aspect=true',
-                  fit: BoxFit.fitHeight,
-                ),
-              ),
+                      borderRadius:
+                          const BorderRadius.vertical(top: Radius.circular(4)),
+                      child: Image.network(
+                        AppConfig.catalogAssetUrl(null),
+                        fit: BoxFit.fitHeight,
+                      ),
+                    ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),

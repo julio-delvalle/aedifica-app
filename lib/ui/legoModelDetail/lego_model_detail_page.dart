@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:camera_test_app/data/catalog_repository.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:camera_test_app/config/app_config.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_cached_pdfview/flutter_cached_pdfview.dart';
 
 class LegoModelDetailPage extends StatefulWidget {
@@ -19,9 +18,9 @@ class LegoModelDetailPage extends StatefulWidget {
 }
 
 class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
-  final Color backgroundColor = const Color.fromARGB(255, 237, 214, 198); 
-  late Future<List<dynamic>> _futureModelPieces;
-
+  final Color backgroundColor = const Color.fromARGB(255, 237, 214, 198);
+  final CatalogRepository _catalogRepository = CatalogRepository();
+  late Future<List<CatalogPartRequirement>> _futureModelPieces;
 
   //Init state:
   @override
@@ -31,12 +30,10 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
     _fetchPieces();
   }
 
-
-  
-
   Future<void> _openBuildUrl() async {
-    if (widget.legoBuild.manualUrl != null) {
-      final String pdfUrl = AppConfig.getFullImageUrl(widget.legoBuild.manualUrl!);
+    if (widget.legoBuild.manualPath != null) {
+      final String pdfUrl =
+          AppConfig.catalogAssetUrl(widget.legoBuild.manualPath);
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -70,11 +67,11 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
   }
 
   Future<void> _fetchPieces() async {
-    // print(widget.legoBuild.id);
-    _futureModelPieces = Supabase.instance.client
-        .from('lego_model_pieces')
-        .select('*, lego_pieces(id, description, image_path)')
-        .eq('model_id', widget.legoBuild.id);
+    _futureModelPieces =
+        _catalogRepository.getBuildById(widget.legoBuild.id).then(
+              (build) =>
+                  build?.requirements ?? const <CatalogPartRequirement>[],
+            );
     setState(() {});
   }
 
@@ -87,18 +84,18 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: backgroundColor, 
+          backgroundColor: backgroundColor,
           title: const Text('Detalle'),
           elevation: 4, // Add shadow
           shadowColor: Colors.black.withOpacity(0.3),
         ),
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [        
-             // Product details with background color
+          children: [
+            // Product details with background color
             Expanded(
               child: Container(
-                color: backgroundColor, 
+                color: backgroundColor,
                 width: double.infinity,
                 child: SingleChildScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -111,12 +108,14 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
                         AspectRatio(
                           aspectRatio: 1,
                           child: CachedNetworkImage(
-                            imageUrl: widget.legoBuild.coverImage!,
+                            imageUrl: AppConfig.catalogAssetUrl(
+                                widget.legoBuild.coverImagePath),
                             fit: BoxFit.contain,
                             placeholder: (context, url) => const Center(
                               child: CircularProgressIndicator(),
                             ),
-                            errorWidget: (context, url, error) => const Icon(Icons.error),
+                            errorWidget: (context, url, error) =>
+                                const Icon(Icons.error),
                           ),
                         ),
                         Row(
@@ -157,7 +156,9 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          widget.legoBuild.description.isEmpty ? 'Aún no hay descripción del modelo' : widget.legoBuild.description,
+                          widget.legoBuild.description.isEmpty
+                              ? 'Aún no hay descripción del modelo'
+                              : widget.legoBuild.description,
                           style: TextStyle(
                             fontSize: 16,
                             color: Colors.grey[600],
@@ -175,11 +176,11 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        FutureBuilder<List<dynamic>>(
+                        FutureBuilder<List<CatalogPartRequirement>>(
                           future: _futureModelPieces,
                           builder: (context, snapshot) {
-                            // print(snapshot);
-                            if (snapshot.connectionState == ConnectionState.waiting) {
+                            if (snapshot.connectionState ==
+                                ConnectionState.waiting) {
                               return const Center(
                                 child: CircularProgressIndicator(),
                               );
@@ -190,33 +191,42 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
                             }
 
                             if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                              return const Text('No hay información de piezas disponible');
+                              return const Text(
+                                  'No hay información de piezas disponible');
                             }
 
                             return Column(
                               children: snapshot.data!.map((piece) {
                                 return Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 4),
                                   child: Row(
                                     children: [
                                       CachedNetworkImage(
-                                        imageUrl: AppConfig.getFullImageUrl(piece['lego_pieces']['image_path']),
+                                        imageUrl: AppConfig.catalogAssetUrl(
+                                            piece.imagePath),
                                         width: 80,
                                         height: 80,
                                         fit: BoxFit.contain,
-                                        placeholder: (context, url) => const Center(
+                                        placeholder: (context, url) =>
+                                            const Center(
                                           child: CircularProgressIndicator(),
                                         ),
-                                        errorWidget: (context, url, error) => const Icon(Icons.error),
+                                        errorWidget: (context, url, error) =>
+                                            CachedNetworkImage(
+                                          imageUrl:
+                                              AppConfig.catalogAssetUrl(null),
+                                          fit: BoxFit.contain,
+                                        ),
                                       ),
                                       const Spacer(),
                                       Text(
-                                        'Pieza ${piece['piece_id']}',  // Or piece['pieces']['name'] if you have a pieces table
+                                        'Pieza ${piece.partNumber}',
                                         style: const TextStyle(fontSize: 16),
                                       ),
                                       const Spacer(),
                                       Text(
-                                        'x${piece['quantity']}',
+                                        'x${piece.quantityRequired}',
                                         style: const TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.bold,
@@ -230,7 +240,6 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
                             );
                           },
                         ),
-
                       ],
                     ),
                   ),
@@ -240,7 +249,7 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
           ],
         ),
         bottomNavigationBar: Container(
-          color: backgroundColor, 
+          color: backgroundColor,
           padding: const EdgeInsets.all(16.0),
           child: Row(
             children: [

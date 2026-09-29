@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:camera_test_app/data/catalog_repository.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
 import 'package:camera_test_app/ui/models/saved_collection_model.dart';
 import 'package:camera_test_app/ui/widgets/lego_build_card.dart';
-import 'package:camera_test_app/config/app_config.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class CollectionDetailPage extends StatefulWidget {
   final SavedCollection collection;
@@ -16,8 +15,10 @@ class CollectionDetailPage extends StatefulWidget {
 }
 
 class _CollectionDetailPageState extends State<CollectionDetailPage> {
+  final CatalogRepository _catalogRepository = CatalogRepository();
   // List<dynamic> _allModels = []; // All models fetched
-  List<dynamic> _filteredModels = []; // Models filtered based on the collection
+  List<CatalogBuild> _filteredModels =
+      []; // Models filtered based on the collection
 
   @override
   void initState() {
@@ -28,11 +29,10 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
   Future<void> _loadData() async {
     print('Loading data for collection: ${widget.collection.name}');
     try {
-      final client = Supabase.instance.client;
-      final models = await client.rpc('get_models_with_pieces_count');
-      print('Models fetched: $models');
+      final builds = await _catalogRepository.listBuilds();
+      print('Models fetched: $builds');
 
-      List<dynamic> filteredModels = [];
+      List<CatalogBuild> filteredModels = [];
 
       // Define the model names for each collection
       List<String> modelNames = [];
@@ -44,10 +44,7 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
 
       // Filter models based on modelNames, including duplicates
       for (String modelName in modelNames) {
-        var model = models.firstWhere(
-              (m) => m['name'] == modelName,
-          orElse: () => null,
-        );
+        final model = CatalogRepository.findByName(builds, modelName);
         if (model != null) {
           filteredModels.add(model);
         }
@@ -81,29 +78,20 @@ class _CollectionDetailPageState extends State<CollectionDetailPage> {
           padding: const EdgeInsets.all(12.0),
           child: _filteredModels.isEmpty
               ? Center(
-            child: const Text(
-              'No hay modelos en esta colección.',
-              style: TextStyle(fontSize: 16),
-            ),
-          )
+                  child: const Text(
+                    'No hay modelos en esta colección.',
+                    style: TextStyle(fontSize: 16),
+                  ),
+                )
               : ListView.builder(
-            itemCount: _filteredModels.length,
-            itemBuilder: (context, index) {
-              final legoModel = _filteredModels[index];
-              return LegoBuildCard(
-                legoBuild: LegoBuild(
-                  id: legoModel['id'],
-                  name: legoModel['name'],
-                  coverImage:
-                  AppConfig.getFullImageUrl(legoModel['cover_image']),
-                  originalUrl: legoModel['original_url'],
-                  manualUrl: legoModel['manual_url'],
-                  description: legoModel['description'],
-                  numPieces: legoModel['total_pieces'],
+                  itemCount: _filteredModels.length,
+                  itemBuilder: (context, index) {
+                    final legoModel = _filteredModels[index];
+                    return LegoBuildCard(
+                      legoBuild: LegoBuild.fromCatalogBuild(legoModel),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
         ),
       ),
     );
