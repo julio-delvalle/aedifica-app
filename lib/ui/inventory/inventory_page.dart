@@ -2,14 +2,16 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:camera_test_app/config/app_config.dart';
 import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
+import 'package:camera_test_app/ui/inventory/inventory_adjust_controller.dart';
+import 'package:camera_test_app/ui/inventory/inventory_adjust_page.dart';
 import 'package:camera_test_app/ui/inventory/inventory_controller.dart';
 import 'package:flutter/material.dart';
 
 typedef PartImageBuilder = Widget Function(
     BuildContext context, String? imagePath);
 
-/// Read-only view of the signed-in user's current inventory
-/// (public.user_inventory joined with public.parts).
+/// The signed-in user's current inventory (public.user_inventory joined with
+/// public.parts), with an entry point to manual adjustments.
 class InventoryPage extends StatefulWidget {
   const InventoryPage({
     super.key,
@@ -32,15 +34,62 @@ class InventoryPage extends StatefulWidget {
 }
 
 class _InventoryPageState extends State<InventoryPage> {
+  late final InventoryRepository _repository;
+  late final AuthUserSource _authUserSource;
   late final InventoryController _controller;
 
   @override
   void initState() {
     super.initState();
+    _repository = widget.repository ?? InventoryRepository();
+    _authUserSource = widget.authUserSource ?? AuthUserSource();
     _controller = InventoryController(
-      repository: widget.repository ?? InventoryRepository(),
-      authUserSource: widget.authUserSource ?? AuthUserSource(),
+      repository: _repository,
+      authUserSource: _authUserSource,
     )..start();
+  }
+
+  /// Opens the manual adjustment screen on this tab's navigator, then
+  /// re-reads the inventory from the server whatever happened there.
+  Future<void> _openAdjust({CatalogPart? initialPart}) async {
+    final items = _controller.items;
+    final currentQuantities = _controller.status == InventoryStatus.ready
+        ? {for (final item in items) item.partNumber: item.quantity}
+        : null;
+
+    final result = await Navigator.of(context).push<InventoryAdjustmentResult>(
+      MaterialPageRoute(
+        builder: (context) => InventoryAdjustPage(
+          repository: _repository,
+          authUserSource: _authUserSource,
+          partImageBuilder: widget.partImageBuilder ?? _defaultPartImage,
+          initialPart: initialPart,
+          currentQuantities: currentQuantities,
+        ),
+      ),
+    );
+    if (!mounted) return;
+
+    if (result != null) {
+      final change = formatQuantityChange(result.quantityChange);
+      final newQuantity = result.newQuantity;
+      // Replace any leftover notice (e.g. "Espera a que termine el ajuste.")
+      // instead of queueing the confirmation behind it.
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              newQuantity == null
+                  ? 'Inventario actualizado: pieza ${result.part.partNumber} '
+                      '($change).'
+                  : 'Inventario actualizado: pieza ${result.part.partNumber} '
+                      '($change), ahora tienes $newQuantity.',
+            ),
+          ),
+        );
+    }
+    await _controller.refresh();
   }
 
   @override
@@ -71,6 +120,13 @@ class _InventoryPageState extends State<InventoryPage> {
             ],
           ),
           body: _buildBody(context),
+          floatingActionButton: _controller.isSignedIn
+              ? FloatingActionButton.extended(
+                  onPressed: _openAdjust,
+                  icon: const Icon(Icons.edit),
+                  label: const Text('Ajustar'),
+                )
+              : null,
         );
       },
     );
@@ -192,6 +248,8 @@ class _InventoryPageState extends State<InventoryPage> {
 
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
+      // Room for the "Ajustar" button over the last row.
+      padding: const EdgeInsets.only(bottom: 88),
       itemCount: items.length + 1,
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
@@ -237,6 +295,13 @@ class _InventoryPageState extends State<InventoryPage> {
       trailing: Text(
         '×${item.quantity}',
         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+      ),
+      onTap: () => _openAdjust(
+        initialPart: CatalogPart(
+          partNumber: item.partNumber,
+          name: item.name,
+          imagePath: item.imagePath,
+        ),
       ),
     );
   }

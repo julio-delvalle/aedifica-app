@@ -1,4 +1,5 @@
 import 'package:camera_test_app/ui/home/camera_screen.dart';
+import 'package:camera_test_app/ui/pop_to_root.dart';
 import 'package:camera_test_app/ui/profile/profile_page.dart';
 import 'package:camera_test_app/ui/search/search_main_page.dart';
 import 'package:camera_test_app/ui/savedModels/saved_models_page.dart';
@@ -46,7 +47,8 @@ class _PersistentBottomBarScaffoldState
         /// Check if curent tab can be popped
         if (widget.items[_selectedTab].navigatorkey?.currentState?.canPop() ??
             false) {
-          widget.items[_selectedTab].navigatorkey?.currentState?.pop();
+          // maybePop (not pop) so a route's PopScope can veto system back.
+          widget.items[_selectedTab].navigatorkey?.currentState?.maybePop();
           return false;
         } else {
           // if current tab can't be popped then use the root navigator
@@ -79,9 +81,10 @@ class _PersistentBottomBarScaffoldState
           onTap: (index) {
             /// Check if the tab that the user is pressing is currently selected
             if (index == _selectedTab) {
-              /// if you want to pop the current tab to its root then use
-              widget.items[index].navigatorkey?.currentState
-                  ?.popUntil((route) => route.isFirst);
+              /// Pop the current tab to its root, stopping at any route
+              /// whose PopScope refuses to leave (e.g. a pending adjustment).
+              final navigator = widget.items[index].navigatorkey?.currentState;
+              if (navigator != null) popToRootRespectingPopScopes(navigator);
 
               /// if you want to pop the current tab to its last page
               /// then use

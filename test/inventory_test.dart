@@ -3,10 +3,8 @@
 // repository and a fake auth source, and the repository's query is checked
 // against an in-memory HTTP client.
 
-import 'dart:async';
 import 'dart:convert';
 
-import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
 import 'package:camera_test_app/ui/inventory/inventory_page.dart';
 import 'package:flutter/material.dart';
@@ -15,37 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class FakeAuthUserSource implements AuthUserSource {
-  FakeAuthUserSource(this.currentUserId);
-
-  final _controller = StreamController<String?>.broadcast();
-
-  @override
-  String? currentUserId;
-
-  @override
-  Stream<String?> get userIdChanges => _controller.stream;
-
-  void emit(String? userId) {
-    currentUserId = userId;
-    _controller.add(userId);
-  }
-}
-
-/// Each call to [listInventory] gets its own completer, so tests decide
-/// when (and how) every request finishes.
-class FakeInventoryRepository implements InventoryRepository {
-  final List<String> calls = [];
-  final List<Completer<List<InventoryItem>>> pending = [];
-
-  @override
-  Future<List<InventoryItem>> listInventory(String userId) {
-    calls.add(userId);
-    final completer = Completer<List<InventoryItem>>();
-    pending.add(completer);
-    return completer.future;
-  }
-}
+import 'support/inventory_fakes.dart';
 
 const brick2x4 = InventoryItem(
   partNumber: '3001',
@@ -330,6 +298,8 @@ void main() {
             request: request,
           );
         }),
+        // No session here: skip GoTrue's periodic token-refresh Timer.
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
       );
       addTearDown(client.dispose);
 
