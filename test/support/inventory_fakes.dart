@@ -20,6 +20,9 @@ class FakeAuthUserSource implements AuthUserSource {
     currentUserId = userId;
     _controller.add(userId);
   }
+
+  /// Whether anything is still subscribed to [userIdChanges].
+  bool get hasListeners => _controller.hasListener;
 }
 
 /// One recorded adjust_inventory call.

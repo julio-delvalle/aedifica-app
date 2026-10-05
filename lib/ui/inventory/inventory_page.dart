@@ -2,9 +2,11 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:camera_test_app/config/app_config.dart';
 import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
+import 'package:camera_test_app/data/scan_repository.dart';
 import 'package:camera_test_app/ui/inventory/inventory_adjust_controller.dart';
 import 'package:camera_test_app/ui/inventory/inventory_adjust_page.dart';
 import 'package:camera_test_app/ui/inventory/inventory_controller.dart';
+import 'package:camera_test_app/ui/scan/pending_scans_page.dart';
 import 'package:flutter/material.dart';
 
 typedef PartImageBuilder = Widget Function(
@@ -18,6 +20,7 @@ class InventoryPage extends StatefulWidget {
     this.repository,
     this.authUserSource,
     this.partImageBuilder,
+    this.scanRepository,
   });
 
   /// Injected in tests; defaults to the Supabase-backed repository.
@@ -28,6 +31,9 @@ class InventoryPage extends StatefulWidget {
 
   /// Injected in tests; defaults to the catalog image from Storage.
   final PartImageBuilder? partImageBuilder;
+
+  /// Injected in tests; created on first use otherwise.
+  final ScanRepository? scanRepository;
 
   @override
   State<InventoryPage> createState() => _InventoryPageState();
@@ -47,6 +53,20 @@ class _InventoryPageState extends State<InventoryPage> {
       repository: _repository,
       authUserSource: _authUserSource,
     )..start();
+  }
+
+  /// Saved scans waiting for review (M2.4). Reviewing them doesn't change
+  /// the inventory, so nothing is refreshed on return.
+  Future<void> _openPendingScans() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => PendingScansPage(
+          scanRepository: widget.scanRepository,
+          inventoryRepository: _repository,
+          authUserSource: _authUserSource,
+        ),
+      ),
+    );
   }
 
   /// Opens the manual adjustment screen on this tab's navigator, then
@@ -112,6 +132,12 @@ class _InventoryPageState extends State<InventoryPage> {
             title: const Text('Mi inventario'),
             backgroundColor: Theme.of(context).colorScheme.inversePrimary,
             actions: [
+              if (_controller.isSignedIn)
+                IconButton(
+                  icon: const Icon(Icons.fact_check_outlined),
+                  tooltip: 'Escaneos pendientes',
+                  onPressed: _openPendingScans,
+                ),
               IconButton(
                 icon: const Icon(Icons.refresh),
                 tooltip: 'Actualizar',

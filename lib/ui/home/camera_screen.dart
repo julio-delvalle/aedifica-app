@@ -1,7 +1,11 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:camera_test_app/config/app_config.dart';
+import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/catalog_repository.dart';
+import 'package:camera_test_app/data/detector_prediction.dart';
+import 'package:camera_test_app/ui/home/scan_session_guard.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
+import 'package:camera_test_app/ui/scan/scan_review_page.dart';
 import 'package:camera_test_app/ui/widgets/lego_build_card.dart';
 import 'package:flutter/material.dart';
 import 'dart:io';
@@ -20,11 +24,34 @@ class _CameraScreenState extends State<CameraScreen> {
   File? _image;
   final ImagePicker _picker = ImagePicker();
   final CatalogRepository _catalogRepository = CatalogRepository();
+  // Ties each quick-scan result to the auth session it was obtained in.
+  final ScanSessionGuard _sessionGuard =
+      ScanSessionGuard(authUserSource: AuthUserSource());
   bool _isLoading = false;
   Map<String, int> foundObjects = {};
   List<CatalogBuild> modelsCanBeBuilt = [];
   late Future<List<CatalogBuild>> _futureModelsCanBeBuilt;
   bool _useAdvancedModel = false;
+  // 'camera' or 'gallery': where the current photo came from (scan source).
+  String? _imageSource;
+  // Bumped on every new photo, so a response for an older photo is ignored.
+  int _imageGeneration = 0;
+
+  static const String _sessionChangedMessage =
+      'Este resultado se obtuvo con otra sesión o con otra foto. Vuelve a '
+      'analizar la foto con tu sesión actual para guardarlo.';
+
+  @override
+  void initState() {
+    super.initState();
+    _sessionGuard.start();
+  }
+
+  @override
+  void dispose() {
+    _sessionGuard.dispose();
+    super.dispose();
+  }
 
   // Funciones para tomar foto y elegir de la galería
 
@@ -34,6 +61,8 @@ class _CameraScreenState extends State<CameraScreen> {
     if (pickedFile != null) {
       setState(() {
         _image = File(pickedFile.path);
+        _imageSource = 'camera';
+        _imageGeneration++;
       });
     }
   }
@@ -44,6 +73,8 @@ class _CameraScreenState extends State<CameraScreen> {
     if (pickedFile != null) {
       setState(() {
         _image = File(pickedFile.path);
+        _imageSource = 'gallery';
+        _imageGeneration++;
       });
     }
   }
@@ -67,6 +98,13 @@ class _CameraScreenState extends State<CameraScreen> {
       return;
     }
 
+    // The photo this request is about; a newer photo invalidates its result.
+    final generation = _imageGeneration;
+    final image = _image!;
+    final source = _imageSource;
+    // ...and the session it runs in, fixed before any async work.
+    final ticket = _sessionGuard.begin(photoGeneration: generation);
+
     setState(() {
       _isLoading = true;
     });
@@ -88,7 +126,7 @@ class _CameraScreenState extends State<CameraScreen> {
       // String base64Image = base64Encode(resizedBytes);
 
       //                DESCOMENTAR ESTO PARA MANDAR LA IMAGEN TAMAÑO ORIGINAL
-      final bytes = await _image!.readAsBytes();
+      final bytes = await image.readAsBytes();
       final img = img_lib.decodeImage(bytes);
       if (img == null) throw Exception('Failed to decode image');
       // Encode the original image bytes to Base64
@@ -125,6 +163,10 @@ class _CameraScreenState extends State<CameraScreen> {
         // Parse the JSON response
         final responseData = jsonDecode(response.body);
 
+        // A newer photo was chosen while this one was being analyzed: its
+        // result must not replace (or be saved as) the new photo's.
+        if (!mounted || generation != _imageGeneration) return;
+
         // Handle the JSON data as needed
         print(
             ' =============================================== Success log: ===============================================');
@@ -136,8 +178,24 @@ class _CameraScreenState extends State<CameraScreen> {
           SnackBar(content: Text('Se envió la imagen correctamente')),
         );
 
+        // Individual predictions for "Revisar y guardar". The aggregated
+        // counts below are computed exactly as before and don't depend on it.
+        DetectorResult? savable;
+        String? notSavableReason;
+        try {
+          savable = parseDetectorResponse(responseData);
+        } on DetectorResponseException catch (error) {
+          notSavableReason = error.message;
+        }
+        final saveResult = savable;
+        // Saving is offered only to a session that was signed in when the
+        // analysis started, and only while that same session is current.
+        final offerSave = ticket.userId != null;
+        final sessionStillValid =
+            _sessionGuard.canSave(ticket, photoGeneration: generation);
+
         // Show the response in an alert dialog
-        foundObjects = _decodeDetectedItems(responseData);
+        foundObjects = countDetectedClasses(responseData);
         showDialog(
           context: context,
           builder: (BuildContext context) {
@@ -145,7 +203,7 @@ class _CameraScreenState extends State<CameraScreen> {
               title: Text('Objetos detectados'),
               content: SingleChildScrollView(
                 child: Column(
-                  children: foundObjects.entries.map((entry) {
+                  children: foundObjects.entries.map<Widget>((entry) {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
@@ -182,10 +240,30 @@ class _CameraScreenState extends State<CameraScreen> {
                         ],
                       ),
                     );
-                  }).toList(),
+                  }).toList() +
+                      _quickResultNotes(
+                        isEmpty: foundObjects.isEmpty,
+                        notSavableReason: !offerSave
+                            ? null
+                            : !sessionStillValid
+                                ? _sessionChangedMessage
+                                : notSavableReason,
+                      ),
                 ),
               ),
               actions: [
+                if (offerSave && source != null)
+                  TextButton(
+                    onPressed: sessionStillValid &&
+                            saveResult != null &&
+                            saveResult.predictions.isNotEmpty
+                        ? () {
+                            Navigator.of(context).pop(); // Close the dialog
+                            _openReview(ticket, saveResult, image, source);
+                          }
+                        : null,
+                    child: const Text('Revisar y guardar'),
+                  ),
                 TextButton(
                   child: Text('OK'),
                   onPressed: () {
@@ -208,14 +286,70 @@ class _CameraScreenState extends State<CameraScreen> {
     } catch (e) {
       // Handle any exceptions
       print('Exception: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('An error occurred')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('An error occurred')),
+        );
+      }
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
+  }
+
+  List<Widget> _quickResultNotes({
+    required bool isEmpty,
+    required String? notSavableReason,
+  }) {
+    return [
+      if (isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: Text('No se detectaron piezas.'),
+        ),
+      if (notSavableReason != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            notSavableReason,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+    ];
+  }
+
+  /// Opens the review of [result] as a new draft owned by the session in
+  /// [ticket], if that session and photo are still current. The draft (and
+  /// its scan id) is created here, once, on the explicit tap; nothing is
+  /// written just because a photo was analyzed.
+  void _openReview(
+    ScanCaptureTicket ticket,
+    DetectorResult result,
+    File image,
+    String source,
+  ) {
+    if (!mounted) return;
+    final draft = _sessionGuard.draftFor(
+      ticket,
+      photoGeneration: _imageGeneration,
+      result: result,
+      source: source,
+      image: FileImage(image),
+    );
+    if (draft == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(_sessionChangedMessage)),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => ScanReviewPage(draft: draft),
+      ),
+    );
   }
 
   Future<void> _sendImageDoubleModel() async {
@@ -505,20 +639,6 @@ class _CameraScreenState extends State<CameraScreen> {
     }
   }
 
-  // Funcion para parsear el JSON de la respuesta de la API
-  Map<String, int> _decodeDetectedItems(Map<String, dynamic> responseData) {
-    Map<String, int> pieceCount = {};
-    List<dynamic> predictions = responseData['predictions'] ?? [];
-
-    for (var prediction in predictions) {
-      String pieceId = prediction['class'].toString();
-      // Increment the count for this piece ID, or initialize it to 1 if it's the first occurrence
-      pieceCount[pieceId] = (pieceCount[pieceId] ?? 0) + 1;
-    }
-
-    return pieceCount;
-  }
-
   Future<void> _showModelsToBeBuilt(Map<String, int> foundObjects) async {
     try {
       setState(() {
@@ -746,4 +866,20 @@ class _CameraScreenState extends State<CameraScreen> {
       ),
     );
   }
+}
+
+// Funcion para parsear el JSON de la respuesta de la API: cantidad por clase
+// detectada (flujo rápido). Same logic as before M2.4, now top-level so it
+// can be tested.
+Map<String, int> countDetectedClasses(Map<String, dynamic> responseData) {
+  Map<String, int> pieceCount = {};
+  List<dynamic> predictions = responseData['predictions'] ?? [];
+
+  for (var prediction in predictions) {
+    String pieceId = prediction['class'].toString();
+    // Increment the count for this piece ID, or initialize it to 1 if it's the first occurrence
+    pieceCount[pieceId] = (pieceCount[pieceId] ?? 0) + 1;
+  }
+
+  return pieceCount;
 }

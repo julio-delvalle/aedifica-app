@@ -6,8 +6,11 @@
 -- build_parts row. created_at is set only on first insert and is
 -- deliberately left out of each ON CONFLICT DO UPDATE so replays don't
 -- rewrite it; updated_at is refreshed automatically by the existing
--- set_updated_at trigger. detector_models/detector_classes are out of scope
--- here (detector integration lands separately).
+-- set_updated_at trigger.
+--
+-- M2.4: section 4 registers the detector used by the persisted scan flow
+-- (Roboflow aedifica/11) and only the two classes observed in a real
+-- response. It runs after the catalog because classes reference parts.
 
 begin;
 
@@ -91,5 +94,48 @@ from (
         (13, '3003', 1)
 ) as v(legacy_id, part_number, quantity_required)
 join public.builds b on b.legacy_id = v.legacy_id;
+
+-- 4. Detector registry for the persisted scan flow.
+--
+-- Only one model may be active. If a different one already is, stop here
+-- instead of silently deactivating it.
+do $$
+begin
+    if exists (
+        select 1
+        from public.detector_models
+        where is_active
+          and (provider, model_name, model_version) <> ('roboflow', 'aedifica', '11')
+    ) then
+        raise exception 'another detector model is already active; resolve it before seeding roboflow/aedifica/11';
+    end if;
+end;
+$$;
+
+-- Upsert by the natural key; the model's uuid is kept across replays.
+-- architecture stays null: the network behind this version is not verified.
+insert into public.detector_models (provider, model_name, model_version, architecture, is_active)
+values ('roboflow', 'aedifica', '11', null, true)
+on conflict (provider, model_name, model_version) do update
+    set architecture = excluded.architecture,
+        is_active = excluded.is_active;
+
+-- Only the classes observed in a real aedifica/11 response (class_id ->
+-- raw label). No other labels are registered for this model.
+insert into public.detector_classes (detector_model_id, class_id, raw_label, part_number, is_supported)
+select m.id, v.class_id, v.raw_label, v.part_number, true
+from (
+    values
+        (0, '3003', '3003'),
+        (1, '3001', '3001')
+) as v(class_id, raw_label, part_number)
+join public.detector_models m
+    on m.provider = 'roboflow'
+   and m.model_name = 'aedifica'
+   and m.model_version = '11'
+on conflict (detector_model_id, class_id) do update
+    set raw_label = excluded.raw_label,
+        part_number = excluded.part_number,
+        is_supported = excluded.is_supported;
 
 commit;
