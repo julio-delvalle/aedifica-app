@@ -61,6 +61,35 @@ class AcceptAllOutcome {
   bool get isComplete => failure == null;
 }
 
+/// One resolved part and how many units confirming would add.
+class ConfirmPartLine {
+  const ConfirmPartLine({
+    required this.partNumber,
+    required this.name,
+    required this.quantity,
+  });
+
+  final String partNumber;
+  final String? name;
+  final int quantity;
+}
+
+/// What "Agregar al inventario" would apply, computed from the loaded rows
+/// the same way confirm_scan does: accepted/corrected grouped by resolved
+/// part, rejected excluded. The server's answer remains the authority.
+class ConfirmSummary {
+  const ConfirmSummary({
+    required this.lines,
+    required this.totalUnits,
+    required this.rejectedCount,
+  });
+
+  /// Ordered by part number.
+  final List<ConfirmPartLine> lines;
+  final int totalUnits;
+  final int rejectedCount;
+}
+
 /// Why saving the draft did not finish.
 enum ScanSaveProblem {
   /// Nothing was sent: the detector model could not be looked up.
@@ -112,6 +141,10 @@ class ScanReviewController extends ChangeNotifier {
   int _batchTotal = 0;
   int _batchDone = 0;
   AcceptAllOutcome? _acceptAllOutcome;
+  bool _isPreparingConfirmation = false;
+  bool _isConfirming = false;
+  ConfirmScanResult? _confirmation;
+  ScanWriteFailure? _confirmFailure;
 
   ScanReviewStatus get status => _status;
   ScanDraft? get draft => _draft;
@@ -133,7 +166,64 @@ class ScanReviewController extends ChangeNotifier {
       _isSaving ||
       _updatingDetectionId != null ||
       _isCancelling ||
-      _isBatchAccepting;
+      _isBatchAccepting ||
+      _isConfirming;
+
+  bool get isConfirming => _isConfirming;
+  bool get isPreparingConfirmation => _isPreparingConfirmation;
+
+  /// The server-confirmed result of "Agregar al inventario" in this screen,
+  /// kept even if the re-read that follows it fails.
+  ConfirmScanResult? get confirmation => _confirmation;
+
+  /// The loaded scan is confirmed, whether this screen received the RPC
+  /// answer or only learnt it from a re-read.
+  bool get isConfirmed => _scan?.status == 'confirmed';
+
+  /// Why the last confirmation did not report a result.
+  ScanWriteFailure? get confirmFailure => _confirmFailure;
+
+  /// Saved, still pending_review, fully reviewed and idle.
+  bool get canConfirm =>
+      _status == ScanReviewStatus.ready &&
+      _scan != null &&
+      isEditable &&
+      pendingCount == 0 &&
+      !isBusy &&
+      !_isPreparingConfirmation;
+
+  ConfirmSummary get confirmSummary {
+    final byPart = <String, int>{};
+    final names = <String, String?>{};
+    var rejected = 0;
+    for (final d in detections) {
+      switch (d.reviewStatus) {
+        case DetectionReviewStatus.accepted:
+        case DetectionReviewStatus.corrected:
+          final part = d.resolvedPartNumber;
+          if (part == null) continue;
+          byPart[part] = (byPart[part] ?? 0) + 1;
+          names[part] ??= d.resolvedPartName;
+        case DetectionReviewStatus.rejected:
+          rejected++;
+        case DetectionReviewStatus.pending:
+          break;
+      }
+    }
+    final parts = byPart.keys.toList()..sort();
+    return ConfirmSummary(
+      lines: [
+        for (final part in parts)
+          ConfirmPartLine(
+            partNumber: part,
+            name: names[part],
+            quantity: byPart[part]!,
+          ),
+      ],
+      totalUnits: byPart.values.fold(0, (sum, n) => sum + n),
+      rejectedCount: rejected,
+    );
+  }
 
   int get pendingCount => detections
       .where((d) => d.reviewStatus == DetectionReviewStatus.pending)
@@ -267,6 +357,10 @@ class ScanReviewController extends ChangeNotifier {
       _scan = scan;
       _status =
           scan == null ? ScanReviewStatus.notFound : ScanReviewStatus.ready;
+      // A valid read showing the scan confirmed settles an uncertain
+      // confirmation (e.g. the answer was lost but the server applied it).
+      // A failed read leaves the uncertainty in place.
+      if (scan?.status == 'confirmed') _confirmFailure = null;
     } catch (_) {
       if (!_isCurrent(epoch)) return;
       _status = ScanReviewStatus.loadFailed;
@@ -417,6 +511,82 @@ class ScanReviewController extends ChangeNotifier {
     if (failure != null) await reload();
   }
 
+  // Confirmation ------------------------------------------------------------
+
+  /// Re-reads the scan right before the confirmation dialog, so the summary
+  /// reflects the stored state. Returns whether confirming is still possible.
+  Future<bool> refreshForConfirmation() async {
+    if (!canConfirm) return false;
+    final epoch = _epoch;
+    _isPreparingConfirmation = true;
+    _notify();
+    try {
+      await reload();
+    } finally {
+      if (_isCurrent(epoch)) _isPreparingConfirmation = false;
+    }
+    if (!_isCurrent(epoch)) return false;
+    _notify();
+    return canConfirm;
+  }
+
+  /// Sends confirm_scan for this scan once (call only after the user
+  /// confirmed the summary). Never retries on its own; a manual retry uses
+  /// the same scan id, which the server treats idempotently.
+  Future<void> confirm() async {
+    final scan = _scan;
+    if (scan == null || !canConfirm) return;
+    final userId = _sessionUser();
+    if (userId == null) {
+      _discard(ScanReviewStatus.signedOut);
+      return;
+    }
+
+    final epoch = _epoch;
+    _isConfirming = true;
+    _confirmFailure = null;
+    _actionFailure = null;
+    _acceptAllOutcome = null;
+    _notify();
+
+    ConfirmScanResult? result;
+    try {
+      result = await _repository.confirmScan(scan.id);
+      if (!_isCurrent(epoch)) return;
+      _confirmation = result;
+      // Read-only right away; the re-read below shows the stored state.
+      _scan = ScanRecord(
+        id: scan.id,
+        source: scan.source,
+        status: 'confirmed',
+        createdAt: scan.createdAt,
+        detectionCount: scan.detectionCount,
+        detections: _scan?.detections ?? scan.detections,
+      );
+    } on ScanWriteException catch (error) {
+      if (!_isCurrent(epoch)) return;
+      _confirmFailure = error.failure;
+    } catch (_) {
+      // After the request went out: it may have been applied.
+      if (!_isCurrent(epoch)) return;
+      _confirmFailure = ScanWriteFailure.uncertain;
+    } finally {
+      if (_isCurrent(epoch)) _isConfirming = false;
+    }
+    _notify();
+
+    final failure = _confirmFailure;
+    if (result != null ||
+        failure == ScanWriteFailure.notEditable ||
+        failure == ScanWriteFailure.pendingDetections) {
+      await reload();
+    }
+  }
+
+  /// "Comprobar estado" after an uncertain confirmation: re-reads the scan;
+  /// if it is now confirmed, the page shows it read-only.
+  Future<void> checkConfirmationState() => reload();
+
   void _replaceDetection(ScanDetection updated) {
     final scan = _scan;
     if (scan == null) return;
@@ -502,6 +672,10 @@ class ScanReviewController extends ChangeNotifier {
     _saveFailure = null;
     _actionFailure = null;
     _acceptAllOutcome = null;
+    _isPreparingConfirmation = false;
+    _isConfirming = false;
+    _confirmation = null;
+    _confirmFailure = null;
     _status = status;
     _notify();
   }

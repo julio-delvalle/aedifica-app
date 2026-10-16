@@ -100,6 +100,64 @@ class FakeScanRepository implements ScanRepository {
   final List<String> cancelCalls = [];
   Future<void> Function(String scanId)? cancelHandler;
 
+  final List<String> confirmCalls = [];
+  Future<ConfirmScanResult> Function(String scanId)? confirmHandler;
+
+  /// Movements written per confirmed scan (part → units), like the ledger.
+  final Map<String, Map<String, int>> ledger = {};
+
+  /// Units per part added by confirmations, like user_inventory.
+  final Map<String, int> inventory = {};
+
+  @override
+  Future<ConfirmScanResult> confirmScan(String scanId) {
+    confirmCalls.add(scanId);
+    return confirmHandler?.call(scanId) ??
+        Future.sync(() => serverConfirm(scanId));
+  }
+
+  /// What confirm_scan does: idempotent, refuses pending rows, groups
+  /// accepted/corrected by resolved part and excludes rejected ones.
+  ConfirmScanResult serverConfirm(String scanId) {
+    final scan = stored[scanId];
+    if (scan == null) {
+      throw const ScanWriteException(ScanWriteFailure.notEditable);
+    }
+    if (scan.status == 'confirmed') {
+      final applied = ledger[scanId] ?? const {};
+      return ConfirmScanResult(
+        scanId: scanId,
+        appliedTransactionCount: applied.length,
+        totalQuantityAdded: applied.values.fold(0, (sum, n) => sum + n),
+        alreadyConfirmed: true,
+      );
+    }
+    if (scan.status != 'pending_review') {
+      throw const ScanWriteException(ScanWriteFailure.notEditable);
+    }
+    if (scan.detections
+        .any((d) => d.reviewStatus == DetectionReviewStatus.pending)) {
+      throw const ScanWriteException(ScanWriteFailure.pendingDetections);
+    }
+    final applied = <String, int>{};
+    for (final d in scan.detections) {
+      if (d.reviewStatus == DetectionReviewStatus.accepted ||
+          d.reviewStatus == DetectionReviewStatus.corrected) {
+        applied[d.resolvedPartNumber!] =
+            (applied[d.resolvedPartNumber!] ?? 0) + 1;
+      }
+    }
+    ledger[scanId] = applied;
+    applied.forEach((part, n) => inventory[part] = (inventory[part] ?? 0) + n);
+    stored[scanId] = withScan(scan, status: 'confirmed');
+    return ConfirmScanResult(
+      scanId: scanId,
+      appliedTransactionCount: applied.length,
+      totalQuantityAdded: applied.values.fold(0, (sum, n) => sum + n),
+      alreadyConfirmed: false,
+    );
+  }
+
   @override
   Future<String> resolveActiveModelId() {
     resolveCalls++;

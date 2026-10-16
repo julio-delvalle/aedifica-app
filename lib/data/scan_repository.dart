@@ -127,6 +127,23 @@ class CreateScanResult {
   });
 }
 
+/// What public.confirm_scan reported. [appliedTransactionCount] counts the
+/// inventory movements written — one per resolved part — not detections or
+/// units; [totalQuantityAdded] is the number of units.
+class ConfirmScanResult {
+  final String scanId;
+  final int appliedTransactionCount;
+  final int totalQuantityAdded;
+  final bool alreadyConfirmed;
+
+  const ConfirmScanResult({
+    required this.scanId,
+    required this.appliedTransactionCount,
+    required this.totalQuantityAdded,
+    required this.alreadyConfirmed,
+  });
+}
+
 enum ScanWriteFailure {
   /// No valid session.
   signedOut,
@@ -141,8 +158,11 @@ enum ScanWriteFailure {
   conflict,
 
   /// The row is no longer editable (scan not pending, or not found):
-  /// the update affected zero rows.
+  /// the update affected zero rows, or the scan left pending_review.
   notEditable,
+
+  /// confirm_scan refused: some detections are still pending review.
+  pendingDetections,
 
   /// The server answered with another error; nothing was written.
   rejected,
@@ -333,6 +353,55 @@ class ScanRepository {
     }
   }
 
+  /// Adds the reviewed scan [scanId] to the inventory through
+  /// public.confirm_scan — the only way this app changes inventory from a
+  /// scan. The server groups accepted/corrected detections by resolved part,
+  /// excludes rejected ones, and is idempotent: calling it again for the
+  /// same scan reports already_confirmed instead of adding twice.
+  /// Throws [ScanWriteException]; never retries on its own.
+  Future<ConfirmScanResult> confirmScan(String scanId) async {
+    final Object? result;
+    try {
+      result = await _client.rpc(
+        'confirm_scan',
+        params: {'p_scan_id': scanId},
+      );
+    } catch (error) {
+      throw ScanWriteException(_classifyConfirm(error));
+    }
+    return _parseConfirmResult(result, scanId: scanId);
+  }
+
+  /// Exactly one row for [scanId] with non-negative integer counts and a
+  /// boolean already_confirmed; anything else is
+  /// [ScanWriteFailure.uncertain] (the server answered, so the inventory may
+  /// already have changed).
+  static ConfirmScanResult _parseConfirmResult(
+    Object? result, {
+    required String scanId,
+  }) {
+    const uncertain = ScanWriteException(ScanWriteFailure.uncertain);
+    if (result is! List || result.length != 1) throw uncertain;
+    final row = result.single;
+    if (row is! Map) throw uncertain;
+
+    final confirmedId = row['confirmed_scan_id'];
+    final movements = row['applied_transaction_count'];
+    final units = row['total_quantity_added'];
+    final alreadyConfirmed = row['already_confirmed'];
+    if (confirmedId is! String || confirmedId != scanId) throw uncertain;
+    if (movements is! int || movements < 0) throw uncertain;
+    if (units is! int || units < 0) throw uncertain;
+    if (alreadyConfirmed is! bool) throw uncertain;
+
+    return ConfirmScanResult(
+      scanId: confirmedId,
+      appliedTransactionCount: movements,
+      totalQuantityAdded: units,
+      alreadyConfirmed: alreadyConfirmed,
+    );
+  }
+
   /// Marks a pending scan as cancelled. Nothing is deleted.
   Future<void> cancelScan(String scanId) async {
     final List<Map<String, dynamic>> rows;
@@ -372,8 +441,32 @@ class ScanRepository {
     return ScanWriteFailure.rejected;
   }
 
-  static ScanWriteFailure _classifyUpdate(Object error) =>
-      _classifyCommon(error) ?? ScanWriteFailure.rejected;
+  static ScanWriteFailure _classifyUpdate(Object error) {
+    final failure = _classifyCommon(error);
+    if (failure != null) return failure;
+    // Raised by the detections_require_pending_scan trigger when the scan
+    // was confirmed or cancelled while this review was being sent.
+    if ((error as PostgrestException).message.contains(
+          'scan is not pending review',
+        )) {
+      return ScanWriteFailure.notEditable;
+    }
+    return ScanWriteFailure.rejected;
+  }
+
+  static ScanWriteFailure _classifyConfirm(Object error) {
+    final failure = _classifyCommon(error);
+    if (failure != null) return failure;
+    final message = (error as PostgrestException).message;
+    if (message.contains('scan has unreviewed detections')) {
+      return ScanWriteFailure.pendingDetections;
+    }
+    if (message.contains('scan not found') ||
+        message.contains('cannot be confirmed from its current status')) {
+      return ScanWriteFailure.notEditable;
+    }
+    return ScanWriteFailure.rejected;
+  }
 
   /// Session and transport cases shared by every write; null when the
   /// error is a PostgREST answer that needs a call-specific reading.

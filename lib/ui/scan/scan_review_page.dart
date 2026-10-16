@@ -1,6 +1,7 @@
 import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
 import 'package:camera_test_app/data/scan_repository.dart';
+import 'package:camera_test_app/ui/inventory/inventory_page.dart';
 import 'package:camera_test_app/ui/scan/part_picker_page.dart';
 import 'package:camera_test_app/ui/scan/scan_image_view.dart';
 import 'package:camera_test_app/ui/scan/scan_review_controller.dart';
@@ -135,14 +136,23 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
       case ScanReviewStatus.saveFailed:
         return _buildSaveFailed(context);
       case ScanReviewStatus.loadFailed:
-        // A stopped "Aceptar todas" whose re-read also failed: say both.
+        // A stopped "Aceptar todas", or a known confirmation, whose re-read
+        // then failed: keep saying what is known (a confirmation that the
+        // server reported is not shown as failed).
         final outcome = _controller.acceptAllOutcome;
-        final stoppedBatch = outcome != null && !outcome.isComplete
-            ? '${_acceptAllMessage(outcome)}\n\n'
-            : '';
+        final confirmation = _controller.confirmation;
+        final confirmFailure = _controller.confirmFailure;
+        final known = confirmation != null
+            ? '${_confirmationMessage(confirmation)}\n\n'
+            : confirmFailure == ScanWriteFailure.uncertain
+                // Still unknown whether it was applied: keep saying so.
+                ? '${_confirmFailureMessage(ScanWriteFailure.uncertain)}\n\n'
+                : outcome != null && !outcome.isComplete
+                    ? '${_acceptAllMessage(outcome)}\n\n'
+                    : '';
         return _message(
           context,
-          '${stoppedBatch}El escaneo está guardado, pero no se pudieron '
+          '${known}El escaneo está guardado, pero no se pudieron '
           'cargar sus detecciones.',
           action: ElevatedButton(
             onPressed: _controller.reload,
@@ -184,6 +194,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
           message = 'Tu sesión no está activa. Inicia sesión de nuevo.';
           canRetry = false;
         case ScanWriteFailure.notEditable:
+        case ScanWriteFailure.pendingDetections:
         case ScanWriteFailure.rejected:
         case null:
           message = 'No se pudo guardar el escaneo. No se guardó nada.';
@@ -207,20 +218,64 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
     final editable = _controller.isEditable;
     final image = _image;
 
+    final confirmation = _controller.confirmation;
+    final confirmFailure = _controller.confirmFailure;
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        _notice(
-          context,
-          'Revisar no agrega piezas a tu inventario todavía. Las piezas se '
-          'incorporarán cuando confirmes el escaneo en una etapa posterior.',
-        ),
+        if (confirmation != null)
+          _notice(context, _confirmationMessage(confirmation)),
+        // Also when the confirmation is only known from a re-read (the RPC
+        // answer was lost): then the general "ya está confirmado" notice
+        // below is shown, without quantities.
+        if (confirmation != null || _controller.isConfirmed)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.inventory_2_outlined),
+              label: const Text('Ver mi inventario'),
+              onPressed: _openInventory,
+            ),
+          ),
+        if (editable)
+          _notice(
+            context,
+            'Revisar no agrega piezas a tu inventario. Para agregarlas, '
+            'revisa todas las detecciones, toca «Agregar al inventario» y '
+            'confirma.',
+          ),
         if (!editable)
           _notice(
             context,
-            'Este escaneo ya no está pendiente de revisión; no se puede '
-            'editar.',
+            scan.status == 'confirmed'
+                ? 'Este escaneo ya está confirmado en tu inventario; no se '
+                    'puede editar.'
+                : 'Este escaneo ya no está pendiente de revisión; no se '
+                    'puede editar.',
           ),
+        if (confirmFailure != null) ...[
+          _notice(context, _confirmFailureMessage(confirmFailure),
+              isError: true),
+          if (confirmFailure == ScanWriteFailure.uncertain ||
+              confirmFailure == ScanWriteFailure.rejected)
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: _controller.isBusy
+                      ? null
+                      : _controller.checkConfirmationState,
+                  child: const Text('Comprobar estado'),
+                ),
+                TextButton(
+                  onPressed:
+                      _controller.canConfirm ? _confirmAddToInventory : null,
+                  child: const Text('Reintentar'),
+                ),
+              ],
+            ),
+        ],
         if (_controller.actionFailure != null)
           _notice(
             context,
@@ -275,6 +330,8 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
           ),
         if (editable) ...[
           const SizedBox(height: 24),
+          _buildConfirmSection(context),
+          const SizedBox(height: 16),
           TextButton(
             onPressed: _controller.isBusy ? null : () => _confirmCancel(scan),
             child: const Text('Cancelar escaneo'),
@@ -359,6 +416,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
       case ScanWriteFailure.modelUnavailable:
       case ScanWriteFailure.invalidPayload:
       case ScanWriteFailure.conflict:
+      case ScanWriteFailure.pendingDetections:
       case ScanWriteFailure.rejected:
         reason = 'El servidor rechazó una de las actualizaciones.';
     }
@@ -419,8 +477,185 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
       case ScanWriteFailure.modelUnavailable:
       case ScanWriteFailure.invalidPayload:
       case ScanWriteFailure.conflict:
+      case ScanWriteFailure.pendingDetections:
       case ScanWriteFailure.rejected:
         return 'No se pudo aplicar el cambio. Puedes intentarlo de nuevo.';
+    }
+  }
+
+  // "Agregar al inventario" (M2.5) -------------------------------------------
+
+  Widget _buildConfirmSection(BuildContext context) {
+    if (_controller.isConfirming) {
+      return const Row(
+        children: [
+          SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          SizedBox(width: 8),
+          Text('Agregando al inventario…'),
+        ],
+      );
+    }
+    final pending = _controller.pendingCount;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ElevatedButton.icon(
+          icon: const Icon(Icons.inventory_2),
+          label: const Text('Agregar al inventario'),
+          onPressed: _controller.canConfirm ? _confirmAddToInventory : null,
+        ),
+        if (pending > 0)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              pending == 1
+                  ? 'Revisa la detección pendiente para poder agregar las '
+                      'piezas.'
+                  : 'Revisa las $pending detecciones pendientes para poder '
+                      'agregar las piezas.',
+              style: const TextStyle(color: Colors.grey),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Re-reads the scan, shows what would be added, and confirms only after
+  /// the user agrees. The server stays the authority on what is applied.
+  Future<void> _confirmAddToInventory() async {
+    final ready = await _controller.refreshForConfirmation();
+    if (!ready || !mounted) return;
+    final summary = _controller.confirmSummary;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Agregar al inventario'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (summary.lines.isEmpty)
+                const Text(
+                  'Todas las detecciones están rechazadas. El escaneo se '
+                  'cerrará sin agregar piezas a tu inventario.',
+                )
+              else ...[
+                for (final line in summary.lines)
+                  Padding(
+                    key: ValueKey('confirm-line-${line.partNumber}'),
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            line.name == null
+                                ? line.partNumber
+                                : '${line.partNumber} · ${line.name}',
+                          ),
+                        ),
+                        Text(
+                          '+${line.quantity}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
+                const Divider(),
+                Text(
+                  summary.totalUnits == 1
+                      ? 'Total: 1 pieza'
+                      : 'Total: ${summary.totalUnits} piezas',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+              if (summary.rejectedCount > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  summary.rejectedCount == 1
+                      ? '1 detección rechazada no se agregará.'
+                      : '${summary.rejectedCount} detecciones rechazadas no '
+                          'se agregarán.',
+                ),
+              ],
+              const SizedBox(height: 8),
+              const Text(
+                'Después de confirmar, este escaneo ya no se podrá modificar.',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _controller.confirm();
+  }
+
+  void _openInventory() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => InventoryPage(
+          repository: widget.inventoryRepository,
+          authUserSource: widget.authUserSource,
+          scanRepository: widget.scanRepository,
+        ),
+      ),
+    );
+  }
+
+  static String _confirmationMessage(ConfirmScanResult result) {
+    if (result.alreadyConfirmed) {
+      return 'Este escaneo ya estaba aplicado a tu inventario. No se '
+          'agregaron piezas de nuevo.';
+    }
+    if (result.totalQuantityAdded == 0) {
+      return 'El escaneo se cerró sin agregar piezas a tu inventario.';
+    }
+    final units = result.totalQuantityAdded == 1
+        ? '1 pieza'
+        : '${result.totalQuantityAdded} piezas';
+    final kinds = result.appliedTransactionCount == 1
+        ? '1 tipo de pieza'
+        : '${result.appliedTransactionCount} tipos de pieza';
+    return 'Se agregaron $units a tu inventario ($kinds).';
+  }
+
+  static String _confirmFailureMessage(ScanWriteFailure failure) {
+    switch (failure) {
+      case ScanWriteFailure.uncertain:
+        return 'No pudimos confirmar si las piezas se agregaron: es posible '
+            'que ya se hayan aplicado. Comprueba el estado o reintenta; '
+            'reintentar usa este mismo escaneo y no duplica piezas.';
+      case ScanWriteFailure.pendingDetections:
+        return 'No se agregó nada: aún hay detecciones pendientes de '
+            'revisión. Se muestra el estado actual.';
+      case ScanWriteFailure.notEditable:
+        return 'No se agregó nada: este escaneo ya no se puede confirmar '
+            '(fue cancelado o ya no está disponible).';
+      case ScanWriteFailure.signedOut:
+        return 'Tu sesión no está activa. Inicia sesión de nuevo.';
+      case ScanWriteFailure.modelUnavailable:
+      case ScanWriteFailure.invalidPayload:
+      case ScanWriteFailure.conflict:
+      case ScanWriteFailure.rejected:
+        return 'No se pudo agregar al inventario y no se aplicó ningún '
+            'cambio. Puedes intentarlo de nuevo.';
     }
   }
 

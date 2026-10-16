@@ -507,5 +507,158 @@ void main() {
             .having((e) => e.failure, 'failure', ScanWriteFailure.notEditable)),
       );
     });
+
+    test('a review refused by the serialization trigger is not editable',
+        () async {
+      final repository = repositoryWith((request) async => jsonResponse(
+            request,
+            {
+              'code': 'P0001',
+              'message': 'scan is not pending review',
+              'details': null,
+              'hint': null,
+            },
+            status: 400,
+          ));
+      await expectLater(
+        repository.reviewDetection(
+          detectionId: 'det-1',
+          status: DetectionReviewStatus.rejected,
+          resolvedPartNumber: null,
+        ),
+        throwsA(isA<ScanWriteException>()
+            .having((e) => e.failure, 'failure', ScanWriteFailure.notEditable)),
+      );
+    });
+  });
+
+  group('confirmScan', () {
+    Map<String, Object?> row({
+      Object? id = 'scan-1',
+      Object? movements = 3,
+      Object? units = 5,
+      Object? already = false,
+    }) =>
+        {
+          'confirmed_scan_id': id,
+          'applied_transaction_count': movements,
+          'total_quantity_added': units,
+          'already_confirmed': already,
+        };
+
+    test('calls confirm_scan with only p_scan_id and reads its row', () async {
+      final repository =
+          repositoryWith((request) async => jsonResponse(request, [row()]));
+
+      final result = await repository.confirmScan('scan-1');
+
+      expect(result.scanId, 'scan-1');
+      expect(result.appliedTransactionCount, 3);
+      expect(result.totalQuantityAdded, 5);
+      expect(result.alreadyConfirmed, isFalse);
+      final request = requests.single;
+      expect(request.method, 'POST');
+      expect(request.url.path, '/rest/v1/rpc/confirm_scan');
+      expect(jsonDecode(request.body), {'p_scan_id': 'scan-1'});
+    });
+
+    test('reports an already confirmed scan', () async {
+      final repository = repositoryWith(
+          (request) async => jsonResponse(request, [row(already: true)]));
+      expect((await repository.confirmScan('scan-1')).alreadyConfirmed, isTrue);
+    });
+
+    test('accepts an all-rejected confirmation with zero counts', () async {
+      final repository = repositoryWith((request) async =>
+          jsonResponse(request, [row(movements: 0, units: 0)]));
+      final result = await repository.confirmScan('scan-1');
+      expect(result.appliedTransactionCount, 0);
+      expect(result.totalQuantityAdded, 0);
+    });
+
+    Future<ScanWriteFailure> confirmFailure(
+      Future<http.Response> Function(http.Request request) handler,
+    ) async {
+      final repository = repositoryWith(handler);
+      try {
+        await repository.confirmScan('scan-1');
+      } on ScanWriteException catch (error) {
+        return error.failure;
+      }
+      fail('confirmScan should have thrown');
+    }
+
+    test('a 200 answer that is not exactly one valid row is uncertain',
+        () async {
+      final answers = <String, Object>{
+        'empty object': <String, Object>{},
+        'empty list': <Object>[],
+        'two rows': [row(), row()],
+        'object instead of list': row(),
+        'row is not an object': ['scan-1'],
+        'missing fields': [
+          {'confirmed_scan_id': 'scan-1'}
+        ],
+        'another scan id': [row(id: 'scan-2')],
+        'id is a number': [row(id: 7)],
+        'negative movements': [row(movements: -1)],
+        'units is a string': [row(units: '5')],
+        'units is a double': [row(units: 5.5)],
+        'already_confirmed is a string': [row(already: 'true')],
+        'already_confirmed is null': [row(already: null)],
+      };
+      for (final entry in answers.entries) {
+        expect(
+          await confirmFailure(
+              (request) async => jsonResponse(request, entry.value)),
+          ScanWriteFailure.uncertain,
+          reason: entry.key,
+        );
+      }
+    });
+
+    test('maps confirm_scan errors', () async {
+      Future<http.Response> Function(http.Request) pgError(
+              String code, String message,
+              {int status = 400}) =>
+          (request) async => jsonResponse(
+                request,
+                {
+                  'code': code,
+                  'message': message,
+                  'details': null,
+                  'hint': null
+                },
+                status: status,
+              );
+
+      expect(
+          await confirmFailure(
+              pgError('P0001', 'scan has unreviewed detections')),
+          ScanWriteFailure.pendingDetections);
+      expect(await confirmFailure(pgError('P0001', 'scan not found')),
+          ScanWriteFailure.notEditable);
+      expect(
+          await confirmFailure(pgError(
+              'P0001', 'scan cannot be confirmed from its current status')),
+          ScanWriteFailure.notEditable);
+      expect(await confirmFailure(pgError('P0001', 'authentication required')),
+          ScanWriteFailure.signedOut);
+      expect(
+          await confirmFailure(
+              pgError('42501', 'permission denied', status: 401)),
+          ScanWriteFailure.signedOut);
+      expect(await confirmFailure(pgError('XX000', 'internal error')),
+          ScanWriteFailure.rejected);
+      expect(
+          await confirmFailure((request) async => http.Response(
+              '<html>Gateway timeout</html>', 504,
+              request: request)),
+          ScanWriteFailure.uncertain);
+      expect(
+          await confirmFailure(
+              (request) async => throw http.ClientException('reset')),
+          ScanWriteFailure.uncertain);
+    });
   });
 }

@@ -1322,6 +1322,661 @@ void main() {
     });
   });
 
+  group('Agregar al inventario', () {
+    /// scan-six fully reviewed: det-1 3003 accepted, det-2/det-3 3001
+    /// accepted, det-4 corrected → 3023, det-5 corrected → 3001,
+    /// det-6 rejected. Adds 3001 x3, 3003 x1, 3023 x1 (5 units, 3 parts).
+    FakeScanRepository reviewedScan({bool leaveLastPending = false}) {
+      final repository = FakeScanRepository();
+      repository.serverCreate(CreateCall(
+          'scan-six', 'model-aedifica-11', 'camera', sixPredictions));
+      for (final call in [
+        const ReviewCall('det-1', DetectionReviewStatus.accepted, '3003'),
+        const ReviewCall('det-2', DetectionReviewStatus.accepted, '3001'),
+        const ReviewCall('det-3', DetectionReviewStatus.accepted, '3001'),
+        const ReviewCall('det-4', DetectionReviewStatus.corrected, '3023'),
+        const ReviewCall('det-5', DetectionReviewStatus.corrected, '3001'),
+        if (!leaveLastPending)
+          const ReviewCall('det-6', DetectionReviewStatus.rejected, null),
+      ]) {
+        repository.serverReview(call);
+      }
+      return repository;
+    }
+
+    Finder addButton() =>
+        find.widgetWithText(ElevatedButton, 'Agregar al inventario');
+
+    Future<void> openConfirmDialog(WidgetTester tester) async {
+      await tester.tap(addButton());
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AlertDialog, 'Agregar al inventario'),
+          findsOneWidget);
+    }
+
+    Future<void> confirmInDialog(WidgetTester tester) async {
+      await openConfirmDialog(tester);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Confirmar'));
+      await tester.pump();
+    }
+
+    testWidgets(
+        're-reads, summarises by resolved part, and cancel sends '
+        'nothing', (tester) async {
+      final repository = reviewedScan();
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+      expect(find.textContaining('toca «Agregar al inventario» y confirma'),
+          findsOneWidget);
+
+      await openConfirmDialog(tester);
+      expect(repository.loadCalls, ['scan-six', 'scan-six'],
+          reason: 'fresh state before the dialog');
+
+      Finder line(String part, String label, String qty) => find.descendant(
+            of: find.byKey(ValueKey('confirm-line-$part')),
+            matching: find.text(label == '' ? qty : label),
+          );
+      expect(line('3001', '3001 · Brick 2 x 4', ''), findsOneWidget);
+      expect(line('3001', '', '+3'), findsOneWidget);
+      expect(line('3003', '3003 · Brick 2 x 2', ''), findsOneWidget);
+      expect(line('3003', '', '+1'), findsOneWidget);
+      expect(line('3023', '3023 · Plate 1 x 2', ''), findsOneWidget);
+      expect(line('3023', '', '+1'), findsOneWidget);
+      expect(find.text('Total: 5 piezas'), findsOneWidget);
+      expect(
+          find.text('1 detección rechazada no se agregará.'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancelar'));
+      await tester.pumpAndSettle();
+      expect(repository.confirmCalls, isEmpty);
+      expect(tester.widget<ElevatedButton>(addButton()).onPressed, isNotNull);
+    });
+
+    testWidgets('pending detections keep the button disabled', (tester) async {
+      final repository = reviewedScan(leaveLastPending: true);
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+
+      expect(tester.widget<ElevatedButton>(addButton()).onPressed, isNull);
+      expect(
+          find.textContaining('Revisa la detección pendiente'), findsOneWidget);
+      expect(repository.confirmCalls, isEmpty);
+    });
+
+    testWidgets('confirms, shows the result read-only and re-reads',
+        (tester) async {
+      final repository = reviewedScan();
+      final inventory = FakeInventoryRepository();
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          inventory: inventory,
+          auth: FakeAuthUserSource(userA));
+
+      await confirmInDialog(tester);
+      await tester.pumpAndSettle();
+
+      expect(repository.confirmCalls, ['scan-six']);
+      expect(repository.inventory, {'3001': 3, '3003': 1, '3023': 1});
+      expect(
+          find.text('Se agregaron 5 piezas a tu inventario (3 tipos de '
+              'pieza).'),
+          findsOneWidget);
+      expect(repository.loadCalls, hasLength(3),
+          reason: 'open, fresh read, read after confirming');
+      expect(find.textContaining('ya está confirmado en tu inventario'),
+          findsOneWidget);
+      expect(addButton(), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Aceptar'), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Cancelar escaneo'), findsNothing);
+
+      await tester.tap(find.text('Ver mi inventario'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Mi inventario'), findsOneWidget);
+      expect(inventory.calls, [userA]);
+      // (Rows would load catalog images from the network; empty is enough
+      // to show the existing screen read the inventory.)
+      inventory.pending.single.complete(const []);
+      await tester.pumpAndSettle();
+      expect(find.text('Tu inventario está vacío.'), findsOneWidget);
+    });
+
+    testWidgets('one confirmation at a time; everything else waits',
+        (tester) async {
+      final repository = reviewedScan();
+      final pending = Completer<ConfirmScanResult>();
+      repository.confirmHandler = (scanId) => pending.future;
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+      final route = reviewRoute(tester);
+
+      await confirmInDialog(tester);
+      expect(repository.confirmCalls, hasLength(1));
+      expect(find.text('Agregando al inventario…'), findsOneWidget);
+      expect(addButton(), findsNothing);
+      expect(button(tester, cardButton('det-6', 'Aceptar')).onPressed, isNull);
+      expect(button(tester, cardButton('det-1', 'Rechazar')).onPressed, isNull);
+      expect(
+          tester
+              .widget<TextButton>(
+                  find.widgetWithText(TextButton, 'Cancelar escaneo'))
+              .onPressed,
+          isNull);
+
+      await tester.tap(cardButton('det-1', 'Rechazar'), warnIfMissed: false);
+      await tester.pageBack();
+      await tester.pump();
+      expect(route.isCurrent, isTrue);
+      expect(find.text('Espera a que termine la operación.'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      expect(route.isCurrent, isTrue);
+      expect(repository.reviewCalls, isEmpty);
+      expect(repository.confirmCalls, hasLength(1));
+
+      pending.complete(repository.serverConfirm('scan-six'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Se agregaron 5 piezas'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('base'), findsOneWidget);
+    });
+
+    test('a second confirm while one is in flight does nothing', () async {
+      final repository = reviewedScan();
+      final pending = Completer<ConfirmScanResult>();
+      repository.confirmHandler = (scanId) => pending.future;
+      final controller = ScanReviewController(
+        repository: repository,
+        authUserSource: FakeAuthUserSource(userA),
+        scanId: 'scan-six',
+      )..start();
+      addTearDown(controller.dispose);
+      await pumpEventQueue();
+
+      final first = controller.confirm();
+      final second = controller.confirm();
+      expect(controller.isBusy, isTrue);
+      pending.complete(repository.serverConfirm('scan-six'));
+      await Future.wait([first, second]);
+
+      expect(repository.confirmCalls, ['scan-six']);
+      expect(controller.isBusy, isFalse);
+      expect(controller.confirmation!.totalQuantityAdded, 5);
+    });
+
+    test(
+        'a late confirmation answer leaves nothing behind for the new '
+        'session', () async {
+      final repository = reviewedScan();
+      final pending = Completer<ConfirmScanResult>();
+      repository.confirmHandler = (scanId) => pending.future;
+      final auth = FakeAuthUserSource(userA);
+      final controller = ScanReviewController(
+        repository: repository,
+        authUserSource: auth,
+        scanId: 'scan-six',
+      )..start();
+      addTearDown(controller.dispose);
+      await pumpEventQueue();
+
+      final confirming = controller.confirm();
+      auth.emit(userB);
+      await pumpEventQueue();
+      expect(controller.status, ScanReviewStatus.discarded);
+      expect(controller.isBusy, isFalse);
+
+      pending.complete(repository.serverConfirm('scan-six'));
+      await confirming;
+
+      expect(controller.confirmation, isNull);
+      expect(controller.scan, isNull);
+      expect(controller.status, ScanReviewStatus.discarded);
+      expect(repository.loadCalls, ['scan-six']);
+    });
+
+    testWidgets('already confirmed is reported without adding again',
+        (tester) async {
+      final repository = reviewedScan();
+      // Another device confirmed the scan right before this request: the
+      // simulated server really is confirmed with its movements applied,
+      // and answers this call through its idempotent path.
+      repository.confirmHandler = (scanId) async {
+        final first = repository.serverConfirm(scanId);
+        expect(first.alreadyConfirmed, isFalse);
+        return repository.serverConfirm(scanId);
+      };
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+
+      await confirmInDialog(tester);
+      await tester.pumpAndSettle();
+
+      expect(
+          find.text('Este escaneo ya estaba aplicado a tu inventario. No se '
+              'agregaron piezas de nuevo.'),
+          findsOneWidget);
+      expect(find.textContaining('Se agregaron'), findsNothing);
+      expect(repository.stored['scan-six']!.status, 'confirmed');
+      // Read-only after the re-read, and nothing applied twice.
+      expect(find.textContaining('ya está confirmado en tu inventario'),
+          findsOneWidget);
+      expect(addButton(), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Aceptar'), findsNothing);
+      expect(find.text('Ver mi inventario'), findsOneWidget);
+      expect(repository.ledger['scan-six'], {'3003': 1, '3001': 3, '3023': 1});
+      expect(repository.inventory, {'3001': 3, '3003': 1, '3023': 1});
+      expect(repository.confirmCalls, ['scan-six']);
+    });
+
+    testWidgets(
+        'a network failure is uncertain; the manual retry reuses the '
+        'scan id', (tester) async {
+      final repository = reviewedScan();
+      var attempts = 0;
+      repository.confirmHandler = (scanId) async {
+        attempts++;
+        if (attempts == 1) {
+          throw const ScanWriteException(ScanWriteFailure.uncertain);
+        }
+        return repository.serverConfirm(scanId);
+      };
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+
+      await confirmInDialog(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('es posible que ya se hayan aplicado'),
+          findsOneWidget);
+      expect(find.text('Comprobar estado'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      expect(repository.confirmCalls, hasLength(1), reason: 'no auto retry');
+
+      await tester.tap(find.widgetWithText(TextButton, 'Reintentar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Confirmar'));
+      await tester.pumpAndSettle();
+
+      expect(repository.confirmCalls, ['scan-six', 'scan-six']);
+      expect(find.textContaining('Se agregaron 5 piezas'), findsOneWidget);
+      expect(repository.inventory, {'3001': 3, '3003': 1, '3023': 1});
+    });
+
+    testWidgets(
+        'an uncertain failure that did apply shows up on «Comprobar '
+        'estado» and is not resent', (tester) async {
+      final repository = reviewedScan();
+      repository.confirmHandler = (scanId) async {
+        repository.serverConfirm(scanId); // applied on the server...
+        throw const ScanWriteException(ScanWriteFailure.uncertain); // ...lost
+      };
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+
+      await confirmInDialog(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('es posible que ya se hayan aplicado'),
+          findsOneWidget);
+      await tester.tap(find.text('Comprobar estado'));
+      await tester.pumpAndSettle();
+
+      // The re-read settles it: confirmed, read-only, no recovery actions.
+      expect(find.textContaining('ya está confirmado en tu inventario'),
+          findsOneWidget);
+      expect(find.textContaining('es posible que ya se hayan aplicado'),
+          findsNothing);
+      expect(find.text('Comprobar estado'), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Reintentar'), findsNothing);
+      expect(find.text('Ver mi inventario'), findsOneWidget);
+      // No quantities are invented without the RPC answer.
+      expect(find.textContaining('Se agregaron'), findsNothing);
+      expect(addButton(), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Aceptar'), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Corregir'), findsNothing);
+      expect(find.widgetWithText(TextButton, 'Rechazar'), findsNothing);
+      expect(repository.confirmCalls, hasLength(1));
+      expect(repository.inventory, {'3001': 3, '3003': 1, '3023': 1});
+    });
+
+    testWidgets(
+        '«Reintentar» that finds the scan already confirmed does not send '
+        'it again', (tester) async {
+      final repository = reviewedScan();
+      repository.confirmHandler = (scanId) async {
+        repository.serverConfirm(scanId); // applied on the server...
+        throw const ScanWriteException(ScanWriteFailure.uncertain); // ...lost
+      };
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+
+      await confirmInDialog(tester);
+      await tester.pumpAndSettle();
+      final readsBefore = repository.loadCalls.length;
+
+      await tester.tap(find.widgetWithText(TextButton, 'Reintentar'));
+      await tester.pumpAndSettle();
+
+      expect(repository.loadCalls, hasLength(readsBefore + 1),
+          reason: 'the fresh read before the dialog');
+      expect(find.widgetWithText(AlertDialog, 'Agregar al inventario'),
+          findsNothing);
+      expect(repository.confirmCalls, hasLength(1));
+      expect(find.textContaining('ya está confirmado en tu inventario'),
+          findsOneWidget);
+      expect(find.textContaining('es posible que ya se hayan aplicado'),
+          findsNothing);
+      expect(find.text('Comprobar estado'), findsNothing);
+      expect(find.text('Ver mi inventario'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Aceptar'), findsNothing);
+      expect(repository.inventory, {'3001': 3, '3003': 1, '3023': 1});
+    });
+
+    testWidgets(
+        'if the re-read fails, the uncertainty stays and can be '
+        'recovered', (tester) async {
+      final repository = reviewedScan();
+      repository.confirmHandler = (scanId) async {
+        repository.serverConfirm(scanId);
+        throw const ScanWriteException(ScanWriteFailure.uncertain);
+      };
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+      await confirmInDialog(tester);
+      await tester.pumpAndSettle();
+
+      repository.loadHandler = (id) async => throw Exception('offline');
+      await tester.tap(find.text('Comprobar estado'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('es posible que ya se hayan aplicado'),
+          findsOneWidget);
+      expect(find.textContaining('no se pudieron cargar sus detecciones'),
+          findsOneWidget);
+
+      repository.loadHandler = null;
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Reintentar'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('ya está confirmado en tu inventario'),
+          findsOneWidget);
+      expect(find.textContaining('es posible que ya se hayan aplicado'),
+          findsNothing);
+      expect(find.text('Ver mi inventario'), findsOneWidget);
+      expect(repository.confirmCalls, hasLength(1));
+    });
+
+    testWidgets(
+        'a valid confirmation followed by a failed re-read is still '
+        'shown as confirmed', (tester) async {
+      final repository = reviewedScan();
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+      repository.confirmHandler = (scanId) async {
+        final result = repository.serverConfirm(scanId);
+        repository.loadHandler = (id) async => throw Exception('offline');
+        return result;
+      };
+
+      await confirmInDialog(tester);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Se agregaron 5 piezas'), findsOneWidget);
+      expect(find.textContaining('no se pudieron cargar sus detecciones'),
+          findsOneWidget);
+      expect(find.textContaining('No se pudo agregar'), findsNothing);
+      expect(find.textContaining('offline'), findsNothing);
+
+      repository.loadHandler = null;
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Reintentar'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('ya está confirmado en tu inventario'),
+          findsOneWidget);
+      expect(repository.confirmCalls, hasLength(1));
+    });
+
+    testWidgets(
+        'server says detections are still pending: nothing added, '
+        'state re-read', (tester) async {
+      final repository = reviewedScan();
+      repository.confirmHandler = (scanId) async =>
+          throw const ScanWriteException(ScanWriteFailure.pendingDetections);
+      await pumpReview(tester,
+          scanId: 'scan-six',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+
+      await confirmInDialog(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('aún hay detecciones pendientes'),
+          findsOneWidget);
+      expect(repository.loadCalls, hasLength(3));
+      expect(repository.inventory, isEmpty);
+    });
+
+    testWidgets('a session change drops the late answer', (tester) async {
+      final repository = reviewedScan();
+      final pending = Completer<ConfirmScanResult>();
+      repository.confirmHandler = (scanId) => pending.future;
+      final auth = FakeAuthUserSource(userA);
+      await pumpReview(tester,
+          scanId: 'scan-six', repository: repository, auth: auth);
+
+      await confirmInDialog(tester);
+      auth.emit(userB);
+      await tester.pump();
+      expect(find.textContaining('La sesión cambió'), findsOneWidget);
+
+      pending.complete(repository.serverConfirm('scan-six'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Se agregaron'), findsNothing);
+      expect(find.textContaining('La sesión cambió'), findsOneWidget);
+      expect(repository.loadCalls, hasLength(2),
+          reason: 'no re-read for the old session');
+      expect(repository.confirmCalls, hasLength(1));
+    });
+
+    testWidgets('an all-rejected scan closes without adding pieces',
+        (tester) async {
+      final repository = FakeScanRepository();
+      repository.serverCreate(CreateCall('scan-rejected', 'model-aedifica-11',
+          'camera', sixPredictions.take(2).toList()));
+      repository.serverReview(
+          const ReviewCall('det-1', DetectionReviewStatus.rejected, null));
+      repository.serverReview(
+          const ReviewCall('det-2', DetectionReviewStatus.rejected, null));
+      await pumpReview(tester,
+          scanId: 'scan-rejected',
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+
+      await openConfirmDialog(tester);
+      expect(
+          find.textContaining('se cerrará sin agregar piezas'), findsOneWidget);
+      expect(find.text('2 detecciones rechazadas no se agregarán.'),
+          findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Confirmar'));
+      await tester.pumpAndSettle();
+
+      expect(repository.confirmCalls, ['scan-rejected']);
+      expect(
+          find.text('El escaneo se cerró sin agregar piezas a tu '
+              'inventario.'),
+          findsOneWidget);
+      expect(repository.inventory, isEmpty);
+    });
+
+    testWidgets(
+        'confirmed scans leave the pending list; the inventory '
+        're-reads on return', (tester) async {
+      final repository = reviewedScan();
+      final inventory = FakeInventoryRepository();
+      await tester.pumpWidget(MaterialApp(
+        home: InventoryPage(
+          repository: inventory,
+          authUserSource: FakeAuthUserSource(userA),
+          partImageBuilder: (context, path) => const Icon(Icons.extension),
+          scanRepository: repository,
+        ),
+      ));
+      inventory.pending.single.complete(const []);
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(900, 3200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.tap(find.byTooltip('Escaneos pendientes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('6 detecciones'));
+      await tester.pumpAndSettle();
+      await confirmInDialog(tester);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Se agregaron 5 piezas'), findsOneWidget);
+
+      await tester.pageBack(); // back to the pending list
+      await tester.pumpAndSettle();
+      expect(find.text('No tienes escaneos pendientes de revisión.'),
+          findsOneWidget);
+
+      await tester.pageBack(); // back to «Mi inventario»
+      await tester.pump();
+      expect(inventory.calls, [userA, userA]);
+      inventory.pending.last.complete(const [
+        InventoryItem(
+            partNumber: '3001',
+            quantity: 3,
+            name: 'Brick 2 x 4',
+            imagePath: null),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('×3'), findsOneWidget);
+    });
+
+    testWidgets('over HTTP, the only confirmation write is the RPC',
+        (tester) async {
+      final requests = <http.Request>[];
+      var status = 'pending_review';
+      var confirmAttempts = 0;
+      final client = (await tester.runAsync(() async => SupabaseClient(
+            'https://example.supabase.co',
+            'test-publishable-key',
+            authOptions: const AuthClientOptions(autoRefreshToken: false),
+            httpClient: MockClient((request) async {
+              requests.add(request);
+              http.Response json(Object body) => http.Response(
+                    jsonEncode(body),
+                    200,
+                    headers: {'content-type': 'application/json'},
+                    request: request,
+                  );
+              switch ('${request.method} ${request.url.path}') {
+                case 'GET /rest/v1/scans':
+                  return json([
+                    {
+                      'id': 'scan-http',
+                      'source': 'camera',
+                      'status': status,
+                      'created_at': '2026-10-05T12:00:00+00:00',
+                    }
+                  ]);
+                case 'GET /rest/v1/detections':
+                  return json([
+                    for (final (id, part, review) in [
+                      ('det-1', '3003', 'accepted'),
+                      ('det-2', '3001', 'accepted'),
+                      ('det-3', null, 'rejected'),
+                    ])
+                      {
+                        'id': id,
+                        'class_id': 0,
+                        'raw_class': '3003',
+                        'confidence': 0.9,
+                        'bbox_x': 0.5,
+                        'bbox_y': 0.5,
+                        'bbox_width': 0.1,
+                        'bbox_height': 0.1,
+                        'predicted_part_number': part,
+                        'resolved_part_number': part,
+                        'review_status': review,
+                        'predicted': null,
+                        'resolved': null,
+                      }
+                  ]);
+                case 'POST /rest/v1/rpc/confirm_scan':
+                  confirmAttempts++;
+                  // First answer is malformed (nothing applied yet).
+                  if (confirmAttempts == 1) return json(<String, Object>{});
+                  status = 'confirmed';
+                  return json([
+                    {
+                      'confirmed_scan_id': 'scan-http',
+                      'applied_transaction_count': 2,
+                      'total_quantity_added': 2,
+                      'already_confirmed': false,
+                    }
+                  ]);
+              }
+              return http.Response('{"message":"unexpected"}', 404,
+                  request: request);
+            }),
+          )))!;
+
+      try {
+        await pumpReview(tester,
+            scanId: 'scan-http',
+            repository: ScanRepository(client: client),
+            auth: FakeAuthUserSource(userA));
+
+        await confirmInDialog(tester);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('es posible que ya se hayan aplicado'),
+            findsOneWidget);
+
+        await tester.tap(find.widgetWithText(TextButton, 'Reintentar'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Confirmar'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Se agregaron 2 piezas'), findsOneWidget);
+
+        final writes = requests.where((r) => r.method != 'GET').toList();
+        expect(writes.map((r) => '${r.method} ${r.url.path}'), [
+          'POST /rest/v1/rpc/confirm_scan',
+          'POST /rest/v1/rpc/confirm_scan',
+        ]);
+        for (final write in writes) {
+          expect(jsonDecode(write.body), {'p_scan_id': 'scan-http'});
+        }
+        for (final request in requests) {
+          expect(request.url.path, isNot(contains('user_inventory')));
+          expect(request.url.path, isNot(contains('inventory_transactions')));
+          expect(request.url.path, isNot(contains('adjust_inventory')));
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await tester.runAsync(client.dispose);
+      }
+    });
+  });
+
   group('Malformed create_scan answer', () {
     /// A real ScanRepository over an in-memory server whose create_scan
     /// answers come from [createAnswers], one per call.

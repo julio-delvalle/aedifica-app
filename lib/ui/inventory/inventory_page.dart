@@ -55,8 +55,8 @@ class _InventoryPageState extends State<InventoryPage> {
     )..start();
   }
 
-  /// Saved scans waiting for review (M2.4). Reviewing them doesn't change
-  /// the inventory, so nothing is refreshed on return.
+  /// Saved scans waiting for review. A scan confirmed there (M2.5) changes
+  /// the inventory, so it is re-read from the server on return.
   Future<void> _openPendingScans() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -67,6 +67,8 @@ class _InventoryPageState extends State<InventoryPage> {
         ),
       ),
     );
+    if (!mounted) return;
+    await _controller.refresh();
   }
 
   /// Opens the manual adjustment screen on this tab's navigator, then
