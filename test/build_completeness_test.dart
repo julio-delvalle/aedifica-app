@@ -1,5 +1,5 @@
-// Offline tests for the pure build-completeness engine (M3.1). Fixtures are
-// synthetic; no catalog data is read.
+// Offline tests for the pure build-completeness engine (M3.1) and its
+// per-part shortfall (M3.2). Fixtures are synthetic; no catalog data is read.
 
 import 'package:camera_test_app/data/build_completeness.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +28,7 @@ void main() {
       expect(result.completeness, 0);
       expect(result.hasSufficientData, isTrue);
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, {'3001': 2, '3003': 4});
     });
 
     test('partial inventory', () {
@@ -37,6 +38,7 @@ void main() {
       expect(result.coveredUnits, 3);
       expect(result.completeness, 0.5);
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, {'3003': 3});
     });
 
     test('exact inventory is 100% and buildable', () {
@@ -45,6 +47,7 @@ void main() {
       expect(result.coveredUnits, 6);
       expect(result.completeness, 1);
       expect(result.isBuildable, isTrue);
+      expect(result.missingByPart, isEmpty);
     });
 
     test('excess inventory caps at 100% without overcounting', () {
@@ -54,6 +57,7 @@ void main() {
       expect(result.coveredUnits, 6);
       expect(result.completeness, 1);
       expect(result.isBuildable, isTrue);
+      expect(result.missingByPart, isEmpty);
     });
 
     test('excess of one part does not offset a shortage of another', () {
@@ -62,6 +66,7 @@ void main() {
       expect(result.coveredUnits, 5);
       expect(result.completeness, 5 / 6);
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, {'3003': 1});
     });
 
     test('parts outside the build add no coverage', () {
@@ -72,6 +77,7 @@ void main() {
       expect(withForeign.coveredUnits, without.coveredUnits);
       expect(withForeign.completeness, without.completeness);
       expect(withForeign.isBuildable, isFalse);
+      expect(withForeign.missingByPart, {'3001': 1, '3003': 4});
     });
 
     test('a required part missing from inventory counts as 0 available', () {
@@ -80,6 +86,7 @@ void main() {
       expect(result.coveredUnits, 4);
       expect(result.completeness, 4 / 6);
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, {'3001': 2});
     });
 
     test('part numbers are text keys, never parsed as integers', () {
@@ -87,6 +94,7 @@ void main() {
 
       expect(result.coveredUnits, 0);
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, {'03001': 1});
     });
 
     test('duplicate requirements are summed before capping by inventory', () {
@@ -96,6 +104,7 @@ void main() {
       expect(result.coveredUnits, 5);
       expect(result.completeness, 5 / 7);
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, {'A': 2});
     });
 
     test('completeness is weighted by units, not by part types', () {
@@ -105,6 +114,7 @@ void main() {
       expect(result.coveredUnits, 1);
       expect(result.completeness, closeTo(0.1, 1e-12));
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, {'A': 9});
     });
 
     test('999 of 1000 units is still not buildable', () {
@@ -113,6 +123,26 @@ void main() {
       expect(result.coveredUnits, 999);
       expect(result.completeness, 0.999);
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, {'A': 1});
+    });
+
+    test('missing units sum to required minus covered', () {
+      final scenarios = <(List<BuildRequirement>, Map<String, int>)>[
+        (bom, const {}),
+        (bom, const {'3001': 1, '3003': 9}),
+        ([req('A', 3), req('A', 4), req('B', 2)], const {'A': 5, 'Z': 3}),
+        ([req('A', 9), req('B', 1)], const {'B': 1}),
+        ([req('A', 1000)], const {'A': 999}),
+      ];
+
+      for (final (requirements, inventory) in scenarios) {
+        final result = evaluate(requirements, inventory);
+        final missingUnits = result.missingByPart.values
+            .fold<int>(0, (sum, quantity) => sum + quantity);
+
+        expect(missingUnits, result.requiredUnits - result.coveredUnits);
+        expect(result.missingByPart.values, everyElement(greaterThan(0)));
+      }
     });
   });
 
@@ -125,6 +155,7 @@ void main() {
       expect(result.completeness, isNull);
       expect(result.hasSufficientData, isFalse);
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, isEmpty);
     });
 
     test('with empty inventory behaves the same', () {
@@ -133,6 +164,7 @@ void main() {
       expect(result.completeness, isNull);
       expect(result.hasSufficientData, isFalse);
       expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, isEmpty);
     });
 
     test('still validates the inventory', () {
@@ -220,6 +252,33 @@ void main() {
       );
 
       expect(result.coveredUnits, 5);
+    });
+
+    test('the returned missing map cannot be modified', () {
+      final result = evaluate(bom, const {'3001': 1});
+
+      expect(() => result.missingByPart['3001'] = 0, throwsUnsupportedError);
+      expect(() => result.missingByPart.remove('3003'), throwsUnsupportedError);
+      expect(() => result.missingByPart.clear(), throwsUnsupportedError);
+      expect(result.missingByPart, {'3001': 1, '3003': 4});
+    });
+
+    test('changing the inputs afterwards does not alter the result', () {
+      final requirements = [req('A', 3), req('B', 2)];
+      final inventory = {'A': 1};
+      final result = evaluate(requirements, inventory);
+
+      requirements
+        ..add(req('C', 5))
+        ..removeAt(0);
+      inventory
+        ..['A'] = 10
+        ..['B'] = 2;
+
+      expect(result.requiredUnits, 5);
+      expect(result.coveredUnits, 1);
+      expect(result.isBuildable, isFalse);
+      expect(result.missingByPart, {'A': 2, 'B': 2});
     });
   });
 }

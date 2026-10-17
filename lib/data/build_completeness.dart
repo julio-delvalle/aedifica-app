@@ -26,12 +26,22 @@ class BuildCompleteness {
   /// Decided on exact integer units, never on a rounded [completeness].
   final bool isBuildable;
 
+  /// Units still missing per required part_number, listing only parts with a
+  /// shortfall. Unmodifiable snapshot; its values sum to
+  /// requiredUnits - coveredUnits.
+  ///
+  /// An empty map alone does not mean the build is buildable: a build with
+  /// no BOM also has an empty map. Check [isBuildable] (or
+  /// [hasSufficientData]) instead.
+  final Map<String, int> missingByPart;
+
   const BuildCompleteness._({
     required this.requiredUnits,
     required this.coveredUnits,
     required this.completeness,
     required this.hasSufficientData,
     required this.isBuildable,
+    required this.missingByPart,
   });
 }
 
@@ -74,10 +84,13 @@ BuildCompleteness evaluateBuildCompleteness({
 
   var requiredUnits = 0;
   var coveredUnits = 0;
+  final missingByPart = <String, int>{};
   requiredByPart.forEach((partNumber, required) {
     final available = availableByPart[partNumber] ?? 0;
+    final covered = available < required ? available : required;
     requiredUnits += required;
-    coveredUnits += available < required ? available : required;
+    coveredUnits += covered;
+    if (covered < required) missingByPart[partNumber] = required - covered;
   });
 
   final hasSufficientData = requiredUnits > 0;
@@ -87,5 +100,6 @@ BuildCompleteness evaluateBuildCompleteness({
     completeness: hasSufficientData ? coveredUnits / requiredUnits : null,
     hasSufficientData: hasSufficientData,
     isBuildable: hasSufficientData && coveredUnits == requiredUnits,
+    missingByPart: Map.unmodifiable(missingByPart),
   );
 }
