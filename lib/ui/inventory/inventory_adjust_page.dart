@@ -467,3 +467,47 @@ class _InventoryAdjustPageState extends State<InventoryAdjustPage> {
 /// "+3" / "−2", with a real minus sign.
 String formatQuantityChange(int change) =>
     change > 0 ? '+$change' : '−${change.abs()}';
+
+/// Opens the adjustment screen on [context]'s navigator and, once the server
+/// confirmed a change, shows the usual confirmation. Shared by «Mi
+/// inventario» and the part detail; callers re-read their own data after.
+Future<InventoryAdjustmentResult?> openInventoryAdjustment(
+  BuildContext context, {
+  required InventoryRepository repository,
+  required AuthUserSource authUserSource,
+  required PartImageBuilder partImageBuilder,
+  CatalogPart? initialPart,
+  Map<String, int>? currentQuantities,
+}) async {
+  final result = await Navigator.of(context).push<InventoryAdjustmentResult>(
+    MaterialPageRoute(
+      builder: (context) => InventoryAdjustPage(
+        repository: repository,
+        authUserSource: authUserSource,
+        partImageBuilder: partImageBuilder,
+        initialPart: initialPart,
+        currentQuantities: currentQuantities,
+      ),
+    ),
+  );
+  if (result != null && context.mounted) {
+    final change = formatQuantityChange(result.quantityChange);
+    final newQuantity = result.newQuantity;
+    // Replace any leftover notice (e.g. "Espera a que termine el ajuste.")
+    // instead of queueing the confirmation behind it.
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            newQuantity == null
+                ? 'Inventario actualizado: pieza ${result.part.partNumber} '
+                    '($change).'
+                : 'Inventario actualizado: pieza ${result.part.partNumber} '
+                    '($change), ahora tienes $newQuantity.',
+          ),
+        ),
+      );
+  }
+  return result;
+}

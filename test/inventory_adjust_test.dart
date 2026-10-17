@@ -74,7 +74,11 @@ Future<void> openAdjustFromInventory(
   if (tapRowPartNumber == null) {
     await tester.tap(find.text('Ajustar'));
   } else {
+    // M2.6: a row opens the part detail; «Ajustar cantidad» opens the
+    // same M2.3 adjustment screen for that part.
     await tester.tap(find.text('Pieza $tapRowPartNumber'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Ajustar cantidad'));
   }
   await tester.pumpAndSettle();
 }
@@ -116,6 +120,10 @@ Future<void> reviewAndConfirm(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
 }
+
+/// The AppBar of the part detail for [partNumber] (M2.6).
+Finder detailTitle(String partNumber) =>
+    find.widgetWithText(AppBar, 'Pieza $partNumber');
 
 ElevatedButton reviewButton(WidgetTester tester) =>
     tester.widget<ElevatedButton>(find.byType(ElevatedButton));
@@ -251,6 +259,13 @@ void main() {
         find.text('Inventario actualizado: pieza 3003 (−2), ahora tienes 1.'),
         findsOneWidget,
       );
+      // Back on the part detail, which re-reads its balance and history;
+      // «Mi inventario» re-reads when the detail is closed.
+      expect(detailTitle('3003'), findsOneWidget);
+      expect(repository.itemCalls, ['3003', '3003']);
+      expect(repository.calls, ['u1']);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       expect(repository.calls, ['u1', 'u1']);
     });
 
@@ -397,11 +412,12 @@ void main() {
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
 
-      // "Ver mi inventario" goes back and re-reads the server's balances.
+      // "Ver mi inventario" goes back (to the part detail it was opened
+      // from), which re-reads the server's balance.
       await tester.tap(find.text('Ver mi inventario'));
       await tester.pumpAndSettle();
-      expect(find.text('Mi inventario'), findsOneWidget);
-      expect(repository.calls, ['u1', 'u1']);
+      expect(detailTitle('3001'), findsOneWidget);
+      expect(repository.itemCalls, ['3001', '3001']);
       expect(repository.adjustments, hasLength(1));
     });
 
@@ -457,15 +473,27 @@ void main() {
       // No re-read of the inventory before the RPC has answered.
       expect(repository.calls, ['u1']);
 
+      // The server now holds 15.
+      repository.balances['3001'] = const InventoryItem(
+        partNumber: '3001',
+        quantity: 15,
+        name: 'Brick 2 x 4',
+        imagePath: null,
+      );
       repository.pendingAdjustments.single.complete(15);
       await tester.pumpAndSettle();
-      expect(find.text('Mi inventario'), findsOneWidget);
+      expect(detailTitle('3001'), findsOneWidget);
       expect(
         find.text('Inventario actualizado: pieza 3001 (+3), ahora tienes 15.'),
         findsOneWidget,
       );
-      expect(repository.calls, ['u1', 'u1']);
+      expect(find.text('Existencias: 15'), findsOneWidget);
+      expect(repository.itemCalls, ['3001', '3001']);
 
+      // Closing the detail re-reads «Mi inventario».
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(repository.calls, ['u1', 'u1']);
       repository.pending.last.complete([
         const InventoryItem(
           partNumber: '3001',
@@ -511,9 +539,9 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Mi inventario'), findsOneWidget);
+      expect(detailTitle('3003'), findsOneWidget);
       expect(find.textContaining('Inventario actualizado'), findsNothing);
-      expect(repository.calls, ['u1', 'u1']);
+      expect(repository.itemCalls, ['3003', '3003']);
       expect(repository.adjustments, hasLength(1));
     });
 
@@ -576,8 +604,8 @@ void main() {
 
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Mi inventario'), findsOneWidget);
-      expect(repository.calls, ['u1', 'u1']);
+      expect(detailTitle('3001'), findsOneWidget);
+      expect(repository.itemCalls, ['3001', '3001']);
       expect(repository.adjustments, hasLength(1));
     });
 

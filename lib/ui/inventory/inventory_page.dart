@@ -3,9 +3,9 @@ import 'package:camera_test_app/config/app_config.dart';
 import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
 import 'package:camera_test_app/data/scan_repository.dart';
-import 'package:camera_test_app/ui/inventory/inventory_adjust_controller.dart';
 import 'package:camera_test_app/ui/inventory/inventory_adjust_page.dart';
 import 'package:camera_test_app/ui/inventory/inventory_controller.dart';
+import 'package:camera_test_app/ui/inventory/part_detail_page.dart';
 import 'package:camera_test_app/ui/scan/pending_scans_page.dart';
 import 'package:flutter/material.dart';
 
@@ -73,44 +73,37 @@ class _InventoryPageState extends State<InventoryPage> {
 
   /// Opens the manual adjustment screen on this tab's navigator, then
   /// re-reads the inventory from the server whatever happened there.
-  Future<void> _openAdjust({CatalogPart? initialPart}) async {
+  Future<void> _openAdjust() async {
     final items = _controller.items;
     final currentQuantities = _controller.status == InventoryStatus.ready
         ? {for (final item in items) item.partNumber: item.quantity}
         : null;
 
-    final result = await Navigator.of(context).push<InventoryAdjustmentResult>(
+    await openInventoryAdjustment(
+      context,
+      repository: _repository,
+      authUserSource: _authUserSource,
+      partImageBuilder: widget.partImageBuilder ?? catalogPartImage,
+      currentQuantities: currentQuantities,
+    );
+    if (!mounted) return;
+    await _controller.refresh();
+  }
+
+  /// Opens the part's detail and history (M2.6); the inventory is re-read on
+  /// return, since an adjustment or an undo may have happened there.
+  Future<void> _openDetail(InventoryItem item) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => InventoryAdjustPage(
+        builder: (context) => PartDetailPage(
+          item: item,
           repository: _repository,
           authUserSource: _authUserSource,
-          partImageBuilder: widget.partImageBuilder ?? _defaultPartImage,
-          initialPart: initialPart,
-          currentQuantities: currentQuantities,
+          partImageBuilder: widget.partImageBuilder ?? catalogPartImage,
         ),
       ),
     );
     if (!mounted) return;
-
-    if (result != null) {
-      final change = formatQuantityChange(result.quantityChange);
-      final newQuantity = result.newQuantity;
-      // Replace any leftover notice (e.g. "Espera a que termine el ajuste.")
-      // instead of queueing the confirmation behind it.
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              newQuantity == null
-                  ? 'Inventario actualizado: pieza ${result.part.partNumber} '
-                      '($change).'
-                  : 'Inventario actualizado: pieza ${result.part.partNumber} '
-                      '($change), ahora tienes $newQuantity.',
-            ),
-          ),
-        );
-    }
     await _controller.refresh();
   }
 
@@ -272,6 +265,10 @@ class _InventoryPageState extends State<InventoryPage> {
 
   Widget _buildItemList(BuildContext context) {
     final items = _controller.items;
+    // Rows at 0 are listed (their history stays reachable) but are not
+    // counted as part types in stock.
+    final inStock = items.where((item) => item.quantity > 0).length;
+    final outOfStock = items.length - inStock;
     final totalUnits = items.fold<int>(0, (sum, item) => sum + item.quantity);
 
     return ListView.separated(
@@ -288,7 +285,8 @@ class _InventoryPageState extends State<InventoryPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${items.length} tipos de pieza · $totalUnits unidades',
+                  '$inStock tipos de pieza · $totalUnits unidades'
+                  '${outOfStock == 0 ? '' : ' · $outOfStock sin existencias'}',
                   style: const TextStyle(color: Colors.grey),
                 ),
                 if (_controller.refreshFailed)
@@ -311,7 +309,7 @@ class _InventoryPageState extends State<InventoryPage> {
   }
 
   Widget _buildItemTile(BuildContext context, InventoryItem item) {
-    final imageBuilder = widget.partImageBuilder ?? _defaultPartImage;
+    final imageBuilder = widget.partImageBuilder ?? catalogPartImage;
     return ListTile(
       leading: SizedBox(
         width: 48,
@@ -320,27 +318,27 @@ class _InventoryPageState extends State<InventoryPage> {
       ),
       title: Text(item.name ?? 'Nombre no disponible'),
       subtitle: Text('Pieza ${item.partNumber}'),
-      trailing: Text(
-        '×${item.quantity}',
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-      ),
-      onTap: () => _openAdjust(
-        initialPart: CatalogPart(
-          partNumber: item.partNumber,
-          name: item.name,
-          imagePath: item.imagePath,
-        ),
-      ),
+      trailing: item.quantity > 0
+          ? Text(
+              '×${item.quantity}',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            )
+          : const Text(
+              'Sin existencias',
+              style: TextStyle(color: Colors.grey),
+            ),
+      onTap: () => _openDetail(item),
     );
   }
+}
 
-  static Widget _defaultPartImage(BuildContext context, String? imagePath) {
-    return CachedNetworkImage(
-      imageUrl: AppConfig.catalogAssetUrl(imagePath),
-      fit: BoxFit.contain,
-      placeholder: (context, url) =>
-          const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-      errorWidget: (context, url, error) => const Icon(Icons.extension),
-    );
-  }
+/// The catalog image of a part from Storage, with the usual fallbacks.
+Widget catalogPartImage(BuildContext context, String? imagePath) {
+  return CachedNetworkImage(
+    imageUrl: AppConfig.catalogAssetUrl(imagePath),
+    fit: BoxFit.contain,
+    placeholder: (context, url) =>
+        const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+    errorWidget: (context, url, error) => const Icon(Icons.extension),
+  );
 }

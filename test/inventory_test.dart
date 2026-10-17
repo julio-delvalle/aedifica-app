@@ -277,8 +277,9 @@ void main() {
   });
 
   group('InventoryRepository.listInventory', () {
-    test('queries the user own positive balances ordered by part_number',
-        () async {
+    test(
+        'queries all of the user balance rows (zero included) ordered by '
+        'part_number', () async {
       late Uri requested;
       final client = SupabaseClient(
         'https://example.supabase.co',
@@ -310,7 +311,7 @@ void main() {
       expect(requested.queryParameters, {
         'select': 'part_number,quantity,parts(name,image_path)',
         'user_id': 'eq.user-a',
-        'quantity': 'gt.0',
+        // M2.6: no quantity filter, so rows at 0 keep their history reachable.
         'order': 'part_number.asc.nullslast',
       });
       expect(items.single.partNumber, '3001');
