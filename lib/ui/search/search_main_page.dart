@@ -1,17 +1,42 @@
+import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/catalog_repository.dart';
+import 'package:camera_test_app/data/inventory_repository.dart';
+import 'package:camera_test_app/ui/inventory/build_compatibility_page.dart';
+import 'package:camera_test_app/ui/inventory/inventory_page.dart'
+    show PartImageBuilder;
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
 import 'package:camera_test_app/ui/widgets/lego_build_card.dart';
 import 'package:flutter/material.dart';
 
+/// The «Descubrir» tab: catalog search and recommendations, plus the entry
+/// to the builds that can be made with the user's inventory (M3.3).
 class SearchMainPage extends StatefulWidget {
-  const SearchMainPage({super.key});
+  const SearchMainPage({
+    super.key,
+    this.catalogRepository,
+    this.inventoryRepository,
+    this.authUserSource,
+    this.partImageBuilder,
+    this.coverImageBuilder,
+  });
+
+  /// Injected in tests; defaults to the Supabase-backed catalog.
+  final CatalogRepository? catalogRepository;
+
+  /// Injected in tests; created only when the builds screen opens otherwise.
+  final InventoryRepository? inventoryRepository;
+  final AuthUserSource? authUserSource;
+  final PartImageBuilder? partImageBuilder;
+  final PartImageBuilder? coverImageBuilder;
 
   @override
   State<SearchMainPage> createState() => _SearchMainPageState();
 }
 
 class _SearchMainPageState extends State<SearchMainPage> {
-  final CatalogRepository _catalogRepository = CatalogRepository();
+  late final CatalogRepository _catalogRepository;
+  InventoryRepository? _inventoryRepository;
+  AuthUserSource? _authUserSource;
   late Future<List<CatalogBuild>> _futureModels;
   List<CatalogBuild> _allModels = [];
   List<CatalogBuild> _filteredModels = [];
@@ -19,6 +44,7 @@ class _SearchMainPageState extends State<SearchMainPage> {
   @override
   void initState() {
     super.initState();
+    _catalogRepository = widget.catalogRepository ?? CatalogRepository();
     // Initialize the future in initState
     _loadData();
   }
@@ -46,6 +72,24 @@ class _SearchMainPageState extends State<SearchMainPage> {
     }
   }
 
+  /// Opens «Construcciones con mi inventario» on this tab's navigator. It
+  /// reads the balances itself; without a session it only invites to sign in.
+  void _openCompatibility() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => BuildCompatibilityPage(
+          catalogRepository: _catalogRepository,
+          inventoryRepository: _inventoryRepository ??=
+              widget.inventoryRepository ?? InventoryRepository(),
+          authUserSource: _authUserSource ??=
+              widget.authUserSource ?? AuthUserSource(),
+          partImageBuilder: widget.partImageBuilder,
+          coverImageBuilder: widget.coverImageBuilder,
+        ),
+      ),
+    );
+  }
+
   void _filterModels(String query) {
     setState(() {
       if (query.isEmpty) {
@@ -63,7 +107,7 @@ class _SearchMainPageState extends State<SearchMainPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Buscar'),
+        title: const Text('Descubrir'),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
       ),
       body: RefreshIndicator(
@@ -106,6 +150,24 @@ class _SearchMainPageState extends State<SearchMainPage> {
                 height: 20,
                 thickness: 1,
                 color: Colors.grey,
+              ),
+              // The screen's main action: the app's primary colour, with
+              // its matching on-primary colour for text and icons.
+              Card(
+                key: const ValueKey('compatibility-card'),
+                margin: const EdgeInsets.only(bottom: 12),
+                color: Theme.of(context).colorScheme.primary,
+                child: ListTile(
+                  iconColor: Theme.of(context).colorScheme.onPrimary,
+                  textColor: Theme.of(context).colorScheme.onPrimary,
+                  leading: const Icon(Icons.construction),
+                  title: const Text('Buscar construcciones disponibles',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text(
+                      'Consulta qué puedes construir con tu inventario'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _openCompatibility,
+                ),
               ),
               const Text('Recomendaciones',
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
