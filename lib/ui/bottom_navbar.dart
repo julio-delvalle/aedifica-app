@@ -19,7 +19,7 @@ class PersistentBottomBarScaffold extends StatefulWidget {
           ),
           PersistentTabItem(
             tab: SearchMainPage(),
-            navigatorkey: GlobalKey<NavigatorState>(), title: 'Buscar', icon: Icons.search,
+            navigatorkey: GlobalKey<NavigatorState>(), title: 'Descubrir', icon: Icons.search,
           ),
           PersistentTabItem(
             tab: ProfilePage(),
