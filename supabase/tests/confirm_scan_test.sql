@@ -20,7 +20,7 @@ values
 
 create temp table t_model as
 select id from public.detector_models
-where provider = 'roboflow' and model_name = 'aedifica' and model_version = '11';
+where provider = 'roboflow' and model_name = 'aedifica' and model_version = '12';
 grant select on t_model to authenticated, anon;
 
 create temp table t_before as

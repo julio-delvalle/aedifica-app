@@ -29,12 +29,13 @@ grant select on t_payload to authenticated, anon;
 
 create temp table t_model (id uuid);
 insert into t_model select id from public.detector_models
-where provider = 'roboflow' and model_name = 'aedifica' and model_version = '11';
+where provider = 'roboflow' and model_name = 'aedifica' and model_version = '12';
 grant select on t_model to authenticated, anon;
 
 insert into t_payload (name, body) values
 -- Six detections: registered (0/3003, 1/3001 twice: identical rows check
--- multiplicity), unregistered class (2/3040), and two id/label mismatches.
+-- multiplicity), a residual output (2/3040; 3040 is class 15 in
+-- aedifica/12), and two id/label mismatches.
 ('six', '[
   {"class_id": 0, "raw_class": "3003", "confidence": 0.91, "bbox_x": 0.25, "bbox_y": 0.30, "bbox_width": 0.10, "bbox_height": 0.12},
   {"class_id": 1, "raw_class": "3001", "confidence": 0.88, "bbox_x": 0.50, "bbox_y": 0.50, "bbox_width": 0.20, "bbox_height": 0.15},
@@ -94,17 +95,19 @@ insert into t_payload (name, body) values
 
 select results_eq(
     $$ select provider, model_name, model_version, architecture, is_active
-       from public.detector_models $$,
-    $$ values ('roboflow'::text, 'aedifica'::text, '11'::text, null::text, true) $$,
-    'exactly one detector model is registered: roboflow/aedifica/11, active, architecture null'
+       from public.detector_models order by model_version $$,
+    $$ values ('roboflow'::text, 'aedifica'::text, '11'::text, null::text, false),
+              ('roboflow'::text, 'aedifica'::text, '12'::text, null::text, true) $$,
+    'roboflow/aedifica/12 is the active model; /11 is kept inactive; architecture null'
 );
 
 select results_eq(
     $$ select dc.class_id, dc.raw_label, dc.part_number, dc.is_supported
        from public.detector_classes dc join t_model m on m.id = dc.detector_model_id
        order by dc.class_id $$,
-    $$ values (0, '3003'::text, '3003'::text, true), (1, '3001'::text, '3001'::text, true) $$,
-    'only the two observed classes are registered'
+    $$ values (0, '3003'::text, '3003'::text, true), (1, '3001'::text, '3001'::text, true),
+              (15, '3040'::text, '3040'::text, true) $$,
+    'only the three functional aedifica/12 classes are registered'
 );
 
 select ok(has_function_privilege('authenticated', 'public.create_scan(uuid, uuid, text, jsonb)', 'execute'),

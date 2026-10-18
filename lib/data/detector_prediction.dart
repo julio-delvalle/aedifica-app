@@ -35,6 +35,8 @@ class DetectorPrediction {
 /// Every individual prediction of one detector response, plus the image size
 /// its pixel coordinates refer to.
 class DetectorResult {
+  /// Aedifica's canonical id of the detector ([persistedDetectorModelId]),
+  /// not the `resolved_model.model_id` Roboflow returned.
   final String modelId;
   final int imageWidth;
   final int imageHeight;
@@ -59,12 +61,56 @@ class DetectorResponseException implements Exception {
   String toString() => 'DetectorResponseException($message)';
 }
 
-/// The only detector whose scans are persisted (M2.4). Its classes and their
-/// parts live in public.detector_classes; nothing here maps labels to parts.
-const String persistedDetectorModelId = 'aedifica/11';
+/// Roboflow project and version of the detector the app calls (M4: the
+/// recovered YOLO11m published as aedifica/12). scan_repository looks the
+/// same pair up in public.detector_models.
+const String detectorModelName = 'aedifica';
+const String detectorModelVersion = '12';
+
+/// The only detector whose scans are persisted, by Aedifica's canonical id:
+/// the endpoint path and the public.detector_models entry. Its classes and
+/// their parts live in public.detector_classes; the persisted flow never maps
+/// labels to parts on the client.
+const String persistedDetectorModelId =
+    '$detectorModelName/$detectorModelVersion';
+
+/// The `resolved_model.model_id` Roboflow returns for requests to
+/// [persistedDetectorModelId]. It is not the same string: Roboflow serves
+/// the custom weights uploaded as aedifica/12 under this internal alias, as
+/// observed in five real responses (M4, 2026-10-18). Compared exactly; any
+/// other value, including the canonical id, is refused until reviewed.
+const String servedDetectorModelId = 'jdelvallegalileo/aedifica-12-yolov11m-t1';
+
+/// Provisional REST cut-off sent as the `confidence` query parameter, which
+/// Roboflow's hosted API reads on a 0–100 scale. Received confidences stay
+/// on 0–1. Not a calibrated threshold and not an Unknown rejection.
+const int detectorRequestConfidencePercent = 50;
+
+/// The hosted-inference request for [persistedDetectorModelId]. The key is
+/// a query parameter, so this URI must never be logged.
+Uri detectorRequestUri(String apiKey) =>
+    Uri.parse('https://detect.roboflow.com/$persistedDetectorModelId')
+        .replace(queryParameters: {
+      'api_key': apiKey,
+      'confidence': '$detectorRequestConfidencePercent',
+      'format': 'json',
+    });
+
+/// class_id -> label pairs of aedifica/12 that correspond to catalog parts
+/// (the label is the part number). Mirrors the supported rows of
+/// public.detector_classes, for the quick scan only: it never touches the
+/// database. Outputs 2–14 are residual and are not listed.
+const Map<int, String> quickScanSupportedClasses = {
+  0: '3003',
+  1: '3001',
+  15: '3040',
+};
 
 /// Parses a Roboflow response from [persistedDetectorModelId] into individual
-/// normalized predictions.
+/// normalized predictions. `resolved_model.model_id` is read from the
+/// response body as Roboflow returned it (the app never adds or rewrites it)
+/// and must equal [servedDetectorModelId]; the result then carries the
+/// canonical [persistedDetectorModelId].
 ///
 /// Values are validated, never repaired: a single malformed prediction makes
 /// the whole response unsavable (no box is skipped silently). An empty
@@ -81,7 +127,7 @@ DetectorResult parseDetectorResponse(Object? json) {
     throw const DetectorResponseException(
         'La respuesta no indica qué modelo la generó.');
   }
-  if (modelId != persistedDetectorModelId) {
+  if (modelId != servedDetectorModelId) {
     throw DetectorResponseException(
         'La respuesta proviene del modelo $modelId; solo se pueden guardar '
         'resultados de $persistedDetectorModelId.');
@@ -111,7 +157,9 @@ DetectorResult parseDetectorResponse(Object? json) {
   }
 
   return DetectorResult(
-    modelId: modelId,
+    // The served alias was checked above; internally the result belongs to
+    // the canonical id that the registry and scan contracts use.
+    modelId: persistedDetectorModelId,
     imageWidth: width,
     imageHeight: height,
     predictions: List.unmodifiable(predictions),

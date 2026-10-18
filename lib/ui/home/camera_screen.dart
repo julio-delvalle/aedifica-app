@@ -13,7 +13,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:image/image.dart' as img_lib;
-import 'dart:developer';
 
 class CameraScreen extends StatefulWidget {
   @override
@@ -135,19 +134,9 @@ class _CameraScreenState extends State<CameraScreen> {
       // Optional: Print the Base64 string length to verify
       print('Base64 Image Length: ${base64Image.length}');
 
-      // Define your API key and endpoint details
-      final apiKey = AppConfig.roboflowApiKey;
-      final workspace = 'aedifica'; // Your workspace aedifica
-      final modelVersion = '11'; // Your model version 11
-
-      // Construct the URI with query parameters
-      final uri =
-          Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
-              .replace(queryParameters: {
-        'api_key': apiKey,
-        'confidence': '0.5',
-        'format': 'json'
-      });
+      // aedifica/12 with a provisional 50% cut-off (REST scale 0–100). The
+      // URI carries the key: never log it.
+      final uri = detectorRequestUri(AppConfig.roboflowApiKey);
 
       // Send the POST request with application/x-www-form-urlencoded
       final response = await http.post(
@@ -167,12 +156,12 @@ class _CameraScreenState extends State<CameraScreen> {
         // result must not replace (or be saved as) the new photo's.
         if (!mounted || generation != _imageGeneration) return;
 
-        // Handle the JSON data as needed
-        print(
-            ' =============================================== Success log: ===============================================');
-        // Use debugPrint with wrapWidth: null
-        // debugPrint('$responseData', wrapWidth: null);
-        log(response.body);
+        // The body is not logged: only how many boxes came back.
+        final rawPredictions =
+            responseData is Map ? responseData['predictions'] : null;
+        final predictionCount =
+            rawPredictions is List ? rawPredictions.length : 0;
+        debugPrint('Detector response: $predictionCount predictions');
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Se envió la imagen correctamente')),
@@ -194,8 +183,11 @@ class _CameraScreenState extends State<CameraScreen> {
         final sessionStillValid =
             _sessionGuard.canSave(ticket, photoGeneration: generation);
 
-        // Show the response in an alert dialog
+        // Only the supported class_id/label pairs count, here and in the
+        // build compatibility that follows; the rest is reported, not shown.
         foundObjects = countDetectedClasses(responseData);
+        final ignoredCount = predictionCount -
+            foundObjects.values.fold<int>(0, (sum, n) => sum + n);
         showDialog(
           context: context,
           builder: (BuildContext context) {
@@ -243,6 +235,7 @@ class _CameraScreenState extends State<CameraScreen> {
                   }).toList() +
                       _quickResultNotes(
                         isEmpty: foundObjects.isEmpty,
+                        ignoredCount: ignoredCount,
                         notSavableReason: !offerSave
                             ? null
                             : !sessionStillValid
@@ -276,16 +269,17 @@ class _CameraScreenState extends State<CameraScreen> {
           },
         );
       } else {
-        // Handle server errors
-        print('Error: ${response.statusCode} - ${response.body}');
+        // Status only: the body may echo request details.
+        debugPrint('Detector request failed: HTTP ${response.statusCode}');
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to upload image')),
         );
       }
     } catch (e) {
-      // Handle any exceptions
-      print('Exception: $e');
+      // Type only: an http ClientException's message includes the URI, and
+      // with it the api_key.
+      debugPrint('Detector request failed: ${e.runtimeType}');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('An error occurred')),
@@ -302,13 +296,27 @@ class _CameraScreenState extends State<CameraScreen> {
 
   List<Widget> _quickResultNotes({
     required bool isEmpty,
+    required int ignoredCount,
     required String? notSavableReason,
   }) {
     return [
       if (isEmpty)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 8),
-          child: Text('No se detectaron piezas.'),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(ignoredCount > 0
+              ? 'No se reconocieron piezas.'
+              : 'No se detectaron piezas.'),
+        ),
+      if (ignoredCount > 0)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            ignoredCount == 1
+                ? '1 detección no corresponde a una pieza reconocida y no se '
+                    'cuenta.'
+                : '$ignoredCount detecciones no corresponden a una pieza '
+                    'reconocida y no se cuentan.',
+          ),
         ),
       if (notSavableReason != null)
         Padding(
@@ -413,10 +421,7 @@ class _CameraScreenState extends State<CameraScreen> {
         // Parse the JSON response
         final responseData = jsonDecode(response.body);
 
-        // Handle the JSON data as needed
-        print(
-            '=============================================== Success log: ===============================================');
-        log(response.body);
+        // The response body is not logged.
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Image sent successfully')),
@@ -533,14 +538,12 @@ class _CameraScreenState extends State<CameraScreen> {
           // Handle the response from model version 4
           if (croppedResponse.statusCode == 200) {
             final croppedResponseData = jsonDecode(croppedResponse.body);
-            print('Cropped image prediction: $croppedResponseData');
 
             // Extract the first prediction
             List<dynamic> predictionsModel4 =
                 croppedResponseData['predictions'] ?? [];
             if (predictionsModel4.isNotEmpty) {
               var firstPrediction = predictionsModel4[0];
-              print(firstPrediction);
               String predictedClass = firstPrediction['class'].toString();
 
               // If not already in foundObjectsModel4, add it
@@ -550,8 +553,8 @@ class _CameraScreenState extends State<CameraScreen> {
               print(foundObjectsModel4);
             }
           } else {
-            print(
-                'Error from aedifica model: ${croppedResponse.statusCode} - ${croppedResponse.body}');
+            debugPrint(
+                'Error from aedifica model: HTTP ${croppedResponse.statusCode}');
           }
         }
 
@@ -619,16 +622,17 @@ class _CameraScreenState extends State<CameraScreen> {
           },
         );
       } else {
-        // Handle server errors
-        print('Error: ${response.statusCode} - ${response.body}');
+        // Status only: the body may echo request details.
+        debugPrint('Detector request failed: HTTP ${response.statusCode}');
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Failed to upload image')),
         );
       }
     } catch (e) {
-      // Handle any exceptions
-      print('Exception: $e');
+      // Type only: an http ClientException's message includes the URI, and
+      // with it the api_key.
+      debugPrint('Detector request failed: ${e.runtimeType}');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('An error occurred')),
       );
@@ -868,17 +872,30 @@ class _CameraScreenState extends State<CameraScreen> {
   }
 }
 
-// Funcion para parsear el JSON de la respuesta de la API: cantidad por clase
-// detectada (flujo rápido). Same logic as before M2.4, now top-level so it
-// can be tested.
-Map<String, int> countDetectedClasses(Map<String, dynamic> responseData) {
-  Map<String, int> pieceCount = {};
-  List<dynamic> predictions = responseData['predictions'] ?? [];
+// Funcion para parsear el JSON de la respuesta de la API: cantidad por pieza
+// detectada (flujo rápido). Only predictions whose class_id and label form
+// one of [quickScanSupportedClasses] count; residual outputs, mismatched
+// pairs and malformed entries are skipped (the quick scan is temporary and
+// never written; the persisted flow keeps every box for review).
+Map<String, int> countDetectedClasses(Object? responseData) {
+  final pieceCount = <String, int>{};
+  final predictions =
+      responseData is Map ? responseData['predictions'] : null;
+  if (predictions is! List) return pieceCount;
 
-  for (var prediction in predictions) {
-    String pieceId = prediction['class'].toString();
-    // Increment the count for this piece ID, or initialize it to 1 if it's the first occurrence
-    pieceCount[pieceId] = (pieceCount[pieceId] ?? 0) + 1;
+  for (final prediction in predictions) {
+    if (prediction is! Map) continue;
+    final classId = prediction['class_id'];
+    final label = prediction['class'];
+    if (classId is! num ||
+        !classId.isFinite ||
+        classId != classId.truncate() ||
+        label is! String) {
+      continue;
+    }
+    final part = quickScanSupportedClasses[classId.toInt()];
+    if (part == null || part != label) continue;
+    pieceCount[part] = (pieceCount[part] ?? 0) + 1;
   }
 
   return pieceCount;
