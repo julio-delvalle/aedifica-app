@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:camera_test_app/config/app_config.dart';
 import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/catalog_repository.dart';
+import 'package:camera_test_app/data/detector_client.dart';
 import 'package:camera_test_app/data/detector_prediction.dart';
 import 'package:camera_test_app/ui/home/scan_session_guard.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
@@ -23,6 +24,8 @@ class _CameraScreenState extends State<CameraScreen> {
   File? _image;
   final ImagePicker _picker = ImagePicker();
   final CatalogRepository _catalogRepository = CatalogRepository();
+  // Quick scan requests to the detector; closed with the screen.
+  final http.Client _detectorClient = http.Client();
   // Ties each quick-scan result to the auth session it was obtained in.
   final ScanSessionGuard _sessionGuard =
       ScanSessionGuard(authUserSource: AuthUserSource());
@@ -49,6 +52,7 @@ class _CameraScreenState extends State<CameraScreen> {
   @override
   void dispose() {
     _sessionGuard.dispose();
+    _detectorClient.close();
     super.dispose();
   }
 
@@ -128,152 +132,139 @@ class _CameraScreenState extends State<CameraScreen> {
       final bytes = await image.readAsBytes();
       final img = img_lib.decodeImage(bytes);
       if (img == null) throw Exception('Failed to decode image');
-      // Encode the original image bytes to Base64
-      String base64Image = base64Encode(bytes);
+      // Sent as is: no resizing, re-encoding or base64 (multipart body).
+      debugPrint('Detector request: ${bytes.length} bytes');
 
-      // Optional: Print the Base64 string length to verify
-      print('Base64 Image Length: ${base64Image.length}');
-
-      // aedifica/12 with a provisional 50% cut-off (REST scale 0–100). The
-      // URI carries the key: never log it.
-      final uri = detectorRequestUri(AppConfig.roboflowApiKey);
-
-      // Send the POST request with application/x-www-form-urlencoded
-      final response = await http.post(
-        uri,
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: base64Image, // Sending the Base64 string as the body
+      // aedifica/13 on Roboflow's serverless API. HTTP errors, timeouts and
+      // unreadable answers throw DetectorRequestException (handled below).
+      final responseData = await requestDetection(
+        client: _detectorClient,
+        apiKey: AppConfig.roboflowApiKey,
+        imageBytes: bytes,
       );
 
-      // Check the response status
-      if (response.statusCode == 200) {
-        // Parse the JSON response
-        final responseData = jsonDecode(response.body);
+      // A newer photo was chosen while this one was being analyzed: its
+      // result must not replace (or be saved as) the new photo's.
+      if (!mounted || generation != _imageGeneration) return;
 
-        // A newer photo was chosen while this one was being analyzed: its
-        // result must not replace (or be saved as) the new photo's.
-        if (!mounted || generation != _imageGeneration) return;
+      // The body is not logged: only how many boxes came back.
+      final rawPredictions =
+          responseData is Map ? responseData['predictions'] : null;
+      final predictionCount =
+          rawPredictions is List ? rawPredictions.length : 0;
+      debugPrint('Detector response: $predictionCount predictions');
 
-        // The body is not logged: only how many boxes came back.
-        final rawPredictions =
-            responseData is Map ? responseData['predictions'] : null;
-        final predictionCount =
-            rawPredictions is List ? rawPredictions.length : 0;
-        debugPrint('Detector response: $predictionCount predictions');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Se envió la imagen correctamente')),
+      );
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Se envió la imagen correctamente')),
-        );
+      // Individual predictions for "Revisar y guardar". The aggregated
+      // counts below are computed exactly as before and don't depend on it.
+      DetectorResult? savable;
+      String? notSavableReason;
+      try {
+        savable = parseDetectorResponse(responseData);
+      } on DetectorResponseException catch (error) {
+        notSavableReason = error.message;
+      }
+      final saveResult = savable;
+      // Saving is offered only to a session that was signed in when the
+      // analysis started, and only while that same session is current.
+      final offerSave = ticket.userId != null;
+      final sessionStillValid =
+          _sessionGuard.canSave(ticket, photoGeneration: generation);
 
-        // Individual predictions for "Revisar y guardar". The aggregated
-        // counts below are computed exactly as before and don't depend on it.
-        DetectorResult? savable;
-        String? notSavableReason;
-        try {
-          savable = parseDetectorResponse(responseData);
-        } on DetectorResponseException catch (error) {
-          notSavableReason = error.message;
-        }
-        final saveResult = savable;
-        // Saving is offered only to a session that was signed in when the
-        // analysis started, and only while that same session is current.
-        final offerSave = ticket.userId != null;
-        final sessionStillValid =
-            _sessionGuard.canSave(ticket, photoGeneration: generation);
-
-        // Only the supported class_id/label pairs count, here and in the
-        // build compatibility that follows; the rest is reported, not shown.
-        foundObjects = countDetectedClasses(responseData);
-        final ignoredCount = predictionCount -
-            foundObjects.values.fold<int>(0, (sum, n) => sum + n);
-        showDialog(
-          context: context,
-          builder: (BuildContext context) {
-            return AlertDialog(
-              title: Text('Objetos detectados'),
-              content: SingleChildScrollView(
-                child: Column(
-                  children: foundObjects.entries.map<Widget>((entry) {
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          CachedNetworkImage(
-                            imageUrl: AppConfig.catalogAssetUrl(
-                                'parts/${entry.key}.png'),
-                            width: 80,
-                            height: 80,
+      // Only the supported class_id/label pairs count, here and in the
+      // build compatibility that follows; the rest is reported, not shown.
+      foundObjects = countDetectedClasses(responseData);
+      final ignoredCount = predictionCount -
+          foundObjects.values.fold<int>(0, (sum, n) => sum + n);
+      showDialog(
+        context: context,
+        builder: (BuildContext context) {
+          return AlertDialog(
+            title: Text('Objetos detectados'),
+            content: SingleChildScrollView(
+              child: Column(
+                children: foundObjects.entries.map<Widget>((entry) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        CachedNetworkImage(
+                          imageUrl: AppConfig.catalogAssetUrl(
+                              'parts/${entry.key}.png'),
+                          width: 80,
+                          height: 80,
+                          fit: BoxFit.contain,
+                          placeholder: (context, url) => const Center(
+                            child: CircularProgressIndicator(),
+                          ),
+                          errorWidget: (context, url, error) =>
+                              CachedNetworkImage(
+                            imageUrl: AppConfig.catalogAssetUrl(null),
                             fit: BoxFit.contain,
-                            placeholder: (context, url) => const Center(
-                              child: CircularProgressIndicator(),
-                            ),
-                            errorWidget: (context, url, error) =>
-                                CachedNetworkImage(
-                              imageUrl: AppConfig.catalogAssetUrl(null),
-                              fit: BoxFit.contain,
-                            ),
                           ),
-                          const Spacer(),
-                          Text(
-                            'Pieza ${entry.key}',
-                            style: const TextStyle(fontSize: 16),
+                        ),
+                        const Spacer(),
+                        Text(
+                          'Pieza ${entry.key}',
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                        const Spacer(),
+                        Text(
+                          'x${entry.value}',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
                           ),
-                          const Spacer(),
-                          Text(
-                            'x${entry.value}',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const Spacer(),
-                        ],
-                      ),
-                    );
-                  }).toList() +
-                      _quickResultNotes(
-                        isEmpty: foundObjects.isEmpty,
-                        ignoredCount: ignoredCount,
-                        notSavableReason: !offerSave
-                            ? null
-                            : !sessionStillValid
-                                ? _sessionChangedMessage
-                                : notSavableReason,
-                      ),
-                ),
+                        ),
+                        const Spacer(),
+                      ],
+                    ),
+                  );
+                }).toList() +
+                    _quickResultNotes(
+                      isEmpty: foundObjects.isEmpty,
+                      ignoredCount: ignoredCount,
+                      notSavableReason: !offerSave
+                          ? null
+                          : !sessionStillValid
+                              ? _sessionChangedMessage
+                              : notSavableReason,
+                    ),
               ),
-              actions: [
-                if (offerSave && source != null)
-                  TextButton(
-                    onPressed: sessionStillValid &&
-                            saveResult != null &&
-                            saveResult.predictions.isNotEmpty
-                        ? () {
-                            Navigator.of(context).pop(); // Close the dialog
-                            _openReview(ticket, saveResult, image, source);
-                          }
-                        : null,
-                    child: const Text('Revisar y guardar'),
-                  ),
+            ),
+            actions: [
+              if (offerSave && source != null)
                 TextButton(
-                  child: Text('OK'),
-                  onPressed: () {
-                    Navigator.of(context).pop(); // Close the dialog
-                    _showModelsToBeBuilt(foundObjects);
-                  },
+                  onPressed: sessionStillValid &&
+                          saveResult != null &&
+                          saveResult.predictions.isNotEmpty
+                      ? () {
+                          Navigator.of(context).pop(); // Close the dialog
+                          _openReview(ticket, saveResult, image, source);
+                        }
+                      : null,
+                  child: const Text('Revisar y guardar'),
                 ),
-              ],
-            );
-          },
-        );
-      } else {
-        // Status only: the body may echo request details.
-        debugPrint('Detector request failed: HTTP ${response.statusCode}');
-
+              TextButton(
+                child: Text('OK'),
+                onPressed: () {
+                  Navigator.of(context).pop(); // Close the dialog
+                  _showModelsToBeBuilt(foundObjects);
+                },
+              ),
+            ],
+          );
+        },
+      );
+    } on DetectorRequestException catch (error) {
+      // No URL, key or body in either the log or the message.
+      debugPrint('Detector request failed: $error');
+      if (mounted && generation == _imageGeneration) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to upload image')),
+          SnackBar(content: Text(error.message)),
         );
       }
     } catch (e) {
@@ -874,9 +865,9 @@ class _CameraScreenState extends State<CameraScreen> {
 
 // Funcion para parsear el JSON de la respuesta de la API: cantidad por pieza
 // detectada (flujo rápido). Only predictions whose class_id and label form
-// one of [quickScanSupportedClasses] count; residual outputs, mismatched
-// pairs and malformed entries are skipped (the quick scan is temporary and
-// never written; the persisted flow keeps every box for review).
+// one of the [detectorTaxonomy] pairs count; mismatched pairs and malformed
+// entries are skipped (the quick scan is temporary and never written; the
+// persisted flow refuses such a response instead of saving part of it).
 Map<String, int> countDetectedClasses(Object? responseData) {
   final pieceCount = <String, int>{};
   final predictions =
@@ -893,7 +884,7 @@ Map<String, int> countDetectedClasses(Object? responseData) {
         label is! String) {
       continue;
     }
-    final part = quickScanSupportedClasses[classId.toInt()];
+    final part = detectorTaxonomy[classId.toInt()];
     if (part == null || part != label) continue;
     pieceCount[part] = (pieceCount[part] ?? 0) + 1;
   }

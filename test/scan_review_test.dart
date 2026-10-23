@@ -53,7 +53,7 @@ const sixPredictions = [
       bboxWidth: 0.2,
       bboxHeight: 0.15),
   DetectorPrediction(
-      classId: 2,
+      classId: 15,
       rawClass: '3040',
       confidence: 0.4,
       bboxX: 0.1,
@@ -159,7 +159,7 @@ ScanDraft draftFor({
     ownerUserId: owner,
     source: 'camera',
     result: DetectorResult(
-      modelId: 'aedifica/12',
+      modelId: 'aedifica/13',
       imageWidth: 3024,
       imageHeight: 4032,
       predictions: predictions,
@@ -814,7 +814,7 @@ void main() {
           bboxWidth: 0.1,
           bboxHeight: 0.1),
       DetectorPrediction(
-          classId: 2,
+          classId: 15,
           rawClass: '3040',
           confidence: 0.5,
           bboxX: 0.6,

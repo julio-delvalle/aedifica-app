@@ -114,7 +114,7 @@ void main() {
         'select': 'id,is_active',
         'provider': 'eq.roboflow',
         'model_name': 'eq.aedifica',
-        'model_version': 'eq.12',
+        'model_version': 'eq.13',
       });
     });
 
