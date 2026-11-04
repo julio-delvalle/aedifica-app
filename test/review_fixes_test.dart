@@ -18,6 +18,7 @@ import 'package:camera_test_app/ui/inventory/inventory_page.dart';
 import 'package:camera_test_app/ui/legoModelDetail/lego_model_detail_page.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
 import 'package:camera_test_app/ui/profile/profile_page.dart';
+import 'package:camera_test_app/ui/saved/save_to_collection_dialog.dart';
 import 'package:camera_test_app/ui/saved/saved_models_controller.dart';
 import 'package:camera_test_app/ui/scan/photo_scan_page.dart';
 import 'package:camera_test_app/ui/scan/scan_review_page.dart';
@@ -63,6 +64,7 @@ class _MemoryAppearanceStore implements AppearanceStore {
 /// Writes wait on gates; reads can be made to fail.
 class GatedSavedRepository extends RecordingSavedRepository {
   Completer<void>? createGate;
+  Completer<void>? loadGate;
   bool failLoads = false;
   bool failSaves = false;
   int loads = 0;
@@ -71,6 +73,7 @@ class GatedSavedRepository extends RecordingSavedRepository {
   @override
   Future<SavedModelsSnapshot> load(String userId) async {
     loads++;
+    if (loadGate != null) await loadGate!.future;
     if (failLoads) throw const SocketException('sin red');
     return super.load(userId);
   }
@@ -450,6 +453,78 @@ void main() {
           reason: 'no membership is sent for either account');
       expect(find.byType(Dialog), findsNothing,
           reason: 'the dialog of the ended session closed');
+    });
+
+    for (final (label, next) in [('A → B', userB), ('sign-out', null)]) {
+      testWidgets('an untouched selector with no collections closes on $label',
+          (tester) async {
+        setPhone(tester);
+        final repository = InMemorySavedModelsRepository();
+        await repository.saveModel(userA, torre.id);
+        final auth = FakeAuthUserSource(userA);
+        final controller =
+            SavedModelsController(repository: repository, authUserSource: auth)
+              ..start();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showSaveToCollectionDialog(context,
+                    controller: controller, buildId: torre.id),
+                child: const Text('abrir'),
+              ),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('abrir'));
+        await tester.pumpAndSettle();
+        expect(find.text('Aún no tienes colecciones.'), findsOneWidget);
+
+        // No interaction at all, then the session changes.
+        auth.emit(next);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(Dialog), findsNothing);
+      });
+    }
+
+    test('a session change during the re-read is not a current success',
+        () async {
+      final repository = GatedSavedRepository();
+      final auth = FakeAuthUserSource(userA);
+      final controller =
+          SavedModelsController(repository: repository, authUserSource: auth)
+            ..start();
+      addTearDown(controller.dispose);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.status, SavedModelsStatus.ready);
+
+      // The write completes; the re-read after it is held.
+      repository.loadGate = Completer();
+      final save = controller.save(torre.id);
+      var settled = false;
+      Object? outcome;
+      save.then<void>((_) {
+        settled = true;
+      }, onError: (Object e) {
+        settled = true;
+        outcome = e;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.saves, [torre.id]);
+      expect(settled, isFalse, reason: 'waiting on the re-read');
+
+      auth.emit(userB);
+      await Future<void>.delayed(Duration.zero);
+      repository.loadGate!.complete();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(settled, isTrue);
+      expect(outcome, isA<StaleSessionException>());
+      expect(controller.isSaved(torre.id), isFalse, reason: 'B saved nothing');
     });
 
     test('a write finishing after dispose is stale, not a success', () async {

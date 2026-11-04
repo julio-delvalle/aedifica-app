@@ -46,8 +46,9 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
   bool _creating = false;
   bool _removing = false;
 
-  /// The session this dialog was opened in; it closes if that ends.
-  late final int _sessionEpoch = widget.controller.sessionEpoch;
+  /// The session this dialog was opened in; it closes if that ends. Taken
+  /// in initState, before anything can change it.
+  late final int _sessionEpoch;
   bool _closing = false;
 
   SavedModelsController get _controller => widget.controller;
@@ -57,6 +58,7 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
   @override
   void initState() {
     super.initState();
+    _sessionEpoch = _controller.sessionEpoch;
     _controller.addListener(_closeIfSessionChanged);
   }
 

@@ -216,6 +216,8 @@ class SavedModelsController extends ChangeNotifier {
     _snapshot = apply(_snapshot);
     _notify();
     await refresh();
+    // The session may also have changed while re-reading.
+    if (_disposed || epoch != _epoch) throw const StaleSessionException();
   }
 
   static SavedModelsSnapshot _snapshotWith(
