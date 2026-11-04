@@ -3,10 +3,13 @@ import 'dart:io';
 import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/catalog_repository.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
+import 'package:camera_test_app/data/scan_repository.dart';
 import 'package:camera_test_app/ui/inventory/inventory_adjust_page.dart';
 import 'package:camera_test_app/ui/inventory/inventory_page.dart'
     show PartImageBuilder, catalogPartImage;
 import 'package:camera_test_app/ui/scan/photo_scan_page.dart';
+import 'package:camera_test_app/ui/scan/scan_image_view.dart'
+    show ImageSizeResolver, resolveDecodedImageSize;
 import 'package:camera_test_app/ui/widgets/graphite_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -18,6 +21,20 @@ typedef PhotoPicker = Future<String?> Function(ImageSource source);
 Future<String?> pickPhotoWithImagePicker(ImageSource source) async {
   final picked = await ImagePicker().pickImage(source: source);
   return picked?.path;
+}
+
+/// What a photo analysis and its review talk to. The defaults are the real
+/// detector and Supabase; tests replace them.
+class PhotoScanDependencies {
+  const PhotoScanDependencies({
+    this.detector,
+    this.scanRepository,
+    this.imageSizeResolver = resolveDecodedImageSize,
+  });
+
+  final DetectorRequester? detector;
+  final ScanRepository? scanRepository;
+  final ImageSizeResolver imageSizeResolver;
 }
 
 enum _PhotoSource { camera, gallery }
@@ -37,6 +54,8 @@ Future<void> startQuickScan(
   PhotoPicker picker = pickPhotoWithImagePicker,
   CatalogRepository? catalogRepository,
   AuthUserSource? authUserSource,
+  InventoryRepository? inventoryRepository,
+  PhotoScanDependencies dependencies = const PhotoScanDependencies(),
 }) async {
   final source = await showActionDialog<_PhotoSource>(
     context,
@@ -68,6 +87,10 @@ Future<void> startQuickScan(
       purpose: PhotoScanPurpose.quickScan,
       catalogRepository: catalogRepository,
       authUserSource: authUserSource,
+      inventoryRepository: inventoryRepository,
+      detector: dependencies.detector,
+      scanRepository: dependencies.scanRepository,
+      imageSizeResolver: dependencies.imageSizeResolver,
     ),
   ));
 }
@@ -112,7 +135,8 @@ Future<AddPiecesAction?> showAddPiecesDialog(BuildContext context) {
 
 /// «Agregar piezas»: camera and gallery lead to the inventory review with
 /// explicit confirmation; manual registration is the existing adjustment.
-/// Completes once the chosen flow is closed, so the caller can re-read.
+/// Completes once the chosen flow is closed — for a photo, once its review
+/// is closed, confirmed or not — so the caller can re-read.
 Future<void> startAddPieces(
   BuildContext context, {
   required InventoryRepository inventoryRepository,
@@ -120,6 +144,7 @@ Future<void> startAddPieces(
   PartImageBuilder partImageBuilder = catalogPartImage,
   Map<String, int>? currentQuantities,
   PhotoPicker picker = pickPhotoWithImagePicker,
+  PhotoScanDependencies dependencies = const PhotoScanDependencies(),
 }) async {
   final action = await showAddPiecesDialog(context);
   if (action == null || !context.mounted) return;
@@ -147,6 +172,10 @@ Future<void> startAddPieces(
           source: _sourceName(source),
           purpose: PhotoScanPurpose.addToInventory,
           authUserSource: authUserSource,
+          inventoryRepository: inventoryRepository,
+          detector: dependencies.detector,
+          scanRepository: dependencies.scanRepository,
+          imageSizeResolver: dependencies.imageSizeResolver,
         ),
       ));
     case AddPiecesAction.manual:

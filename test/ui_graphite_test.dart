@@ -753,7 +753,7 @@ void main() {
         home: AppShellScope(
           selectedTab: selected,
           buildSection: section,
-          goTo: (tab, {section}) => visits.add((tab, section)),
+          goTo: (tab, {section}) async => visits.add((tab, section)),
           child: HomePage(
             catalogRepository: InstantCatalog(catalog),
             inventoryRepository: inventory,
@@ -853,7 +853,7 @@ void main() {
       home: AppShellScope(
         selectedTab: selected,
         buildSection: section,
-        goTo: (tab, {section}) {},
+        goTo: (tab, {section}) async {},
         child: HomePage(
           catalogRepository: InstantCatalog(catalog),
           inventoryRepository: FakeInventoryRepository(),

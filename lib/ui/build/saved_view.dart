@@ -163,6 +163,27 @@ class _SavedViewState extends State<SavedView>
       padding: const EdgeInsets.only(bottom: GraphiteSpacing.xxl),
       children: [
         if (controller.isDemo) const _DemoNotice(),
+        if (controller.refreshFailed)
+          Padding(
+            key: const ValueKey('saved-refresh-failed'),
+            padding: const EdgeInsets.fromLTRB(GraphiteSpacing.page,
+                GraphiteSpacing.l, GraphiteSpacing.page, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'No se pudieron actualizar tus guardados; lo que ves '
+                    'puede no estar al día.',
+                    style: textTheme.bodySmall,
+                  ),
+                ),
+                TextButton(
+                  onPressed: controller.refresh,
+                  child: const Text('Reintentar'),
+                ),
+              ],
+            ),
+          ),
         if (_catalogFailed)
           Padding(
             padding: const EdgeInsets.fromLTRB(GraphiteSpacing.page,

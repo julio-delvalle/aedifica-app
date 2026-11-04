@@ -223,6 +223,7 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
       return;
     }
     if (_saving) return;
+    final session = controller.sessionEpoch;
     setState(() => _saving = true);
     try {
       await controller.save(buildId);
@@ -240,8 +241,9 @@ class _LegoModelDetailPageState extends State<LegoModelDetailPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-    // Saved for real: the optional organisation opens right away.
-    if (!mounted) return;
+    // Saved for real, in this same session: the optional organisation
+    // opens right away.
+    if (!mounted || controller.sessionEpoch != session) return;
     await showSaveToCollectionDialog(context,
         controller: controller, buildId: buildId);
   }

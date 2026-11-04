@@ -53,6 +53,11 @@ abstract class SavedModelsRepository {
    `(collection_id, build_id)`. Marcar colecciones no duplica el modelo en Todos los guardados.
 5. **Pertenencia requiere guardado.** `setMembership(member: true)` sobre un modelo no
    guardado debe fallar con un error comprensible (la UI solo lo permite tras guardar).
+   **Y mismo propietario:** una pertenencia solo puede unir una colección y un modelo
+   guardado del mismo usuario. Debe imponerlo la base de datos (claves foráneas compuestas
+   o un mecanismo equivalente), no el cliente ni solo RLS: en PostgreSQL las comprobaciones
+   de clave foránea se hacen fuera de la visibilidad de RLS, así que un `user_id` propio con
+   el `collection_id` de otro usuario pasaría una FK simple aunque la fila quede oculta.
 6. **`unsaveModel` quita también sus pertenencias**, de forma atómica.
 7. **`deleteCollection` conserva los modelos en Todos los guardados** (solo borra la colección y sus
    pertenencias).
@@ -62,6 +67,17 @@ abstract class SavedModelsRepository {
 9. **Privadas.** No hay colecciones públicas, publicación, seguidores ni funciones sociales.
 10. **Operaciones diferenciadas.** Guardar y organizar son llamadas separadas: un fallo al
     organizar no debe revertir un guardado previo.
+
+### Comportamiento del cliente ante sesión y relectura
+
+- Cada escritura confirmada se aplica al estado local y después se relee `load`. Si la
+  relectura falla, la UI conserva lo confirmado y lo marca como «puede no estar al día» con
+  «Reintentar»; nunca lo presenta como eliminado.
+- Si la sesión cambia mientras una escritura está en vuelo, el cliente la termina con
+  `StaleSessionException`: no la anuncia como éxito de la sesión nueva ni encadena otra
+  escritura (p. ej. crear colección → pertenencia). El diálogo «Guardar en colección» se
+  cierra si cambia la sesión que lo abrió. Es posible que la escritura llegara al servidor
+  para la sesión anterior; el cliente no afirma lo contrario.
 
 ### Errores
 
@@ -81,8 +97,24 @@ implementación Supabase (manteniendo el modo demo explícito). No hace falta to
 
 - `saved_builds(user_id uuid → auth.users, build_id uuid → builds, created_at, unique(user_id, build_id))`
 - `collections(id uuid, user_id uuid, name text check (length(trim(name)) between 1 and 60), created_at)`
-- `collection_builds(collection_id uuid → collections on delete cascade, build_id uuid, user_id uuid, created_at, unique(collection_id, build_id))`, con FK compuesta o trigger que exija que `(user_id, build_id)` exista en `saved_builds` y borrado en cascada al quitar de guardados.
-- RLS en las tres tablas: `select/insert/update/delete` solo cuando `user_id = auth.uid()`.
+- `collections` además con `unique (id, user_id)`, para poder referenciar la pareja.
+- `collection_builds(collection_id uuid not null, build_id uuid not null, user_id uuid not null, created_at, unique(collection_id, build_id))` con:
+  - FK `(collection_id, user_id) → collections(id, user_id) on delete cascade`: la colección
+    debe ser del mismo propietario que la pertenencia;
+  - FK `(user_id, build_id) → saved_builds(user_id, build_id) on delete cascade`: el modelo
+    debe estar guardado por ese mismo usuario; quitarlo de guardados borra sus pertenencias;
+  - borrar una colección borra sus pertenencias y conserva `saved_builds`.
+  Una alternativa equivalente (p. ej. triggers) solo es válida si garantiza estas mismas
+  invariantes en la base de datos, también bajo concurrencia.
+- RLS en las tres tablas: `select`/`delete` con `using (user_id = auth.uid())`;
+  `insert` con `with check (user_id = auth.uid())`; `update` con `using` **y** `with check`
+  sobre `user_id = auth.uid()` (las FK compuestas mantienen el vínculo de propietario
+  también en los `UPDATE`).
+- Pruebas SQL esperadas: A no puede insertar ni actualizar una pertenencia que apunte a una
+  colección de B aunque conozca su UUID; no se puede asociar un modelo no guardado; quitar
+  de guardados borra sus pertenencias; borrar una colección conserva `saved_builds`.
+  Referencia: PostgreSQL 17, *Row Security Policies* (las comprobaciones de integridad
+  referencial no están sujetas a RLS).
 - `load` puede resolverse con dos consultas (guardados + colecciones con pertenencias embebidas)
   o con una RPC de solo lectura.
 

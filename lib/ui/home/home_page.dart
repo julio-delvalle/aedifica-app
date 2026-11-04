@@ -36,6 +36,7 @@ class HomePage extends StatefulWidget {
     this.partImageBuilder,
     this.picker = pickPhotoWithImagePicker,
     this.userNameOf,
+    this.photoScanDependencies,
   });
 
   /// Injected in tests; default to the Supabase-backed implementations.
@@ -50,6 +51,9 @@ class HomePage extends StatefulWidget {
   /// The signed-in user's name; injected in tests, read from the Supabase
   /// user's metadata (the «name» given at registration) otherwise.
   final String? Function()? userNameOf;
+
+  /// Injected in tests; defaults to the real detector and Supabase.
+  final PhotoScanDependencies? photoScanDependencies;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -131,12 +135,23 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  Future<void> _quickScan() => startQuickScan(
-        context,
-        picker: widget.picker,
-        catalogRepository: _catalogRepository,
-        authUserSource: _authUserSource,
-      );
+  PhotoScanDependencies get _scanDependencies =>
+      widget.photoScanDependencies ??
+      PhotoScanDependencies(scanRepository: _scanRepository);
+
+  /// The quick scan itself writes nothing, but its explicit «Revisar y
+  /// agregar al inventario» can, so Inicio re-reads on return.
+  Future<void> _quickScan() async {
+    await startQuickScan(
+      context,
+      picker: widget.picker,
+      catalogRepository: _catalogRepository,
+      authUserSource: _authUserSource,
+      inventoryRepository: _inventoryRepository,
+      dependencies: _scanDependencies,
+    );
+    if (mounted) await _refreshAll();
+  }
 
   Future<void> _addPieces() async {
     await startAddPieces(
@@ -148,6 +163,7 @@ class _HomePageState extends State<HomePage> {
           ? {for (final i in _inventory.items) i.partNumber: i.quantity}
           : null,
       picker: widget.picker,
+      dependencies: _scanDependencies,
     );
     if (mounted) await _refreshAll();
   }

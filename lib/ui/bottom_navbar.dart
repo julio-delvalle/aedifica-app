@@ -28,7 +28,7 @@ class AppShellScope extends InheritedWidget {
 
   final ValueListenable<AppTab> selectedTab;
   final ValueNotifier<BuildSection> buildSection;
-  final void Function(AppTab tab, {BuildSection? section}) goTo;
+  final Future<void> Function(AppTab tab, {BuildSection? section}) goTo;
 
   static AppShellScope? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<AppShellScope>();
@@ -38,48 +38,53 @@ class AppShellScope extends InheritedWidget {
 }
 
 class PersistentBottomBarScaffold extends StatefulWidget {
-  /// The tabs, in the order of the bottom bar.
-  final List<PersistentTabItem> items = [
-    PersistentTabItem(
-      tab: const HomePage(),
-      navigatorkey: GlobalKey<NavigatorState>(),
-      title: 'Inicio',
-      icon: Icons.home_outlined,
-      selectedIcon: Icons.home,
-    ),
-    PersistentTabItem(
-      tab: const BuildPage(),
-      navigatorkey: GlobalKey<NavigatorState>(),
-      title: 'Construir',
-      icon: Icons.view_in_ar_outlined,
-      selectedIcon: Icons.view_in_ar,
-    ),
-    PersistentTabItem(
-      tab: const InventoryPage(),
-      navigatorkey: GlobalKey<NavigatorState>(),
-      title: 'Inventario',
-      icon: Icons.inventory_2_outlined,
-      selectedIcon: Icons.inventory_2,
-    ),
-    PersistentTabItem(
-      tab: const ProfilePage(),
-      navigatorkey: GlobalKey<NavigatorState>(),
-      title: 'Perfil',
-      icon: Icons.person_outline,
-      selectedIcon: Icons.person,
-    ),
-  ];
-
   PersistentBottomBarScaffold({
     super.key,
     this.authUserSource,
     this.savedModelsRepository,
-  });
+    List<Widget>? tabs,
+  }) : items = _items(tabs);
+
+  /// The tabs, in the order of the bottom bar. A new list is built with
+  /// each widget instance; the navigators that hold each tab's routes are
+  /// owned by the State, so rebuilding this widget (e.g. when the
+  /// appearance changes) never resets them.
+  final List<PersistentTabItem> items;
 
   /// Injected in tests; default to the Supabase session and the repository
   /// chosen by SavedModelsRepository.fromEnvironment.
   final AuthUserSource? authUserSource;
   final SavedModelsRepository? savedModelsRepository;
+
+  static List<PersistentTabItem> _items(List<Widget>? tabs) {
+    assert(tabs == null || tabs.length == AppTab.values.length);
+    return [
+      PersistentTabItem(
+        tab: tabs?[0] ?? const HomePage(),
+        title: 'Inicio',
+        icon: Icons.home_outlined,
+        selectedIcon: Icons.home,
+      ),
+      PersistentTabItem(
+        tab: tabs?[1] ?? const BuildPage(),
+        title: 'Construir',
+        icon: Icons.view_in_ar_outlined,
+        selectedIcon: Icons.view_in_ar,
+      ),
+      PersistentTabItem(
+        tab: tabs?[2] ?? const InventoryPage(),
+        title: 'Inventario',
+        icon: Icons.inventory_2_outlined,
+        selectedIcon: Icons.inventory_2,
+      ),
+      PersistentTabItem(
+        tab: tabs?[3] ?? const ProfilePage(),
+        title: 'Perfil',
+        icon: Icons.person_outline,
+        selectedIcon: Icons.person,
+      ),
+    ];
+  }
 
   @override
   State<PersistentBottomBarScaffold> createState() =>
@@ -91,6 +96,11 @@ class _PersistentBottomBarScaffoldState
   final _selectedTab = ValueNotifier<AppTab>(AppTab.home);
   final _buildSection = ValueNotifier<BuildSection>(BuildSection.explore);
   late final SavedModelsController _savedModels;
+
+  /// One navigator per tab, for the whole life of the shell.
+  final _navigatorKeys = [
+    for (final _ in AppTab.values) GlobalKey<NavigatorState>(),
+  ];
 
   @override
   void initState() {
@@ -110,11 +120,18 @@ class _PersistentBottomBarScaffoldState
     super.dispose();
   }
 
-  void _goTo(AppTab tab, {BuildSection? section}) {
-    if (section != null) _buildSection.value = section;
+  /// A plain tab change keeps the tab's routes. An explicit destination
+  /// ([section] given, e.g. Inicio's «Ver más») first returns that tab to
+  /// its root, stopping at any route whose PopScope refuses to leave, so the
+  /// requested section is what shows.
+  Future<void> _goTo(AppTab tab, {BuildSection? section}) async {
     if (_selectedTab.value != tab) {
       setState(() => _selectedTab.value = tab);
     }
+    if (section == null) return;
+    final navigator = _navigatorKeys[tab.index].currentState;
+    if (navigator != null) await popToRootRespectingPopScopes(navigator);
+    if (mounted) _buildSection.value = section;
   }
 
   void _onDestinationSelected(int index) {
@@ -122,7 +139,7 @@ class _PersistentBottomBarScaffoldState
     if (tab == _selectedTab.value) {
       // Pop the current tab to its root, stopping at any route whose
       // PopScope refuses to leave (e.g. a pending adjustment).
-      final navigator = widget.items[index].navigatorkey?.currentState;
+      final navigator = _navigatorKeys[index].currentState;
       if (navigator != null) popToRootRespectingPopScopes(navigator);
     } else {
       _goTo(tab);
@@ -141,7 +158,7 @@ class _PersistentBottomBarScaffoldState
         child: WillPopScope(
           onWillPop: () async {
             /// Check if the current tab can be popped
-            final navigator = widget.items[selected].navigatorkey?.currentState;
+            final navigator = _navigatorKeys[selected].currentState;
             if (navigator?.canPop() ?? false) {
               // maybePop (not pop) so a route's PopScope can veto system back.
               navigator!.maybePop();
@@ -154,16 +171,18 @@ class _PersistentBottomBarScaffoldState
             /// IndexedStack keeps every tab's state and its own navigator.
             body: IndexedStack(
               index: selected,
-              children: widget.items
-                  .map((page) => Navigator(
-                        key: page.navigatorkey,
-                        onGenerateInitialRoutes: (navigator, initialRoute) {
-                          return [
-                            MaterialPageRoute(builder: (context) => page.tab)
-                          ];
-                        },
-                      ))
-                  .toList(),
+              children: [
+                for (var i = 0; i < widget.items.length; i++)
+                  // Each tab keeps its own navigator, so navigation in one
+                  // tab is independent of the others.
+                  Navigator(
+                    key: _navigatorKeys[i],
+                    onGenerateInitialRoutes: (navigator, initialRoute) => [
+                      MaterialPageRoute(
+                          builder: (context) => widget.items[i].tab),
+                    ],
+                  ),
+              ],
             ),
             bottomNavigationBar: NavigationBar(
               selectedIndex: selected,
@@ -187,14 +206,12 @@ class _PersistentBottomBarScaffoldState
 /// Model class that holds the tab info for the [PersistentBottomBarScaffold]
 class PersistentTabItem {
   final Widget tab;
-  final GlobalKey<NavigatorState>? navigatorkey;
   final String title;
   final IconData icon;
   final IconData? selectedIcon;
 
   PersistentTabItem({
     required this.tab,
-    this.navigatorkey,
     required this.title,
     required this.icon,
     this.selectedIcon,

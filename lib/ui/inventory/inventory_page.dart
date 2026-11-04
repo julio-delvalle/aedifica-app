@@ -28,6 +28,7 @@ class InventoryPage extends StatefulWidget {
     this.partImageBuilder,
     this.scanRepository,
     this.picker = pickPhotoWithImagePicker,
+    this.photoScanDependencies,
   });
 
   /// Injected in tests; defaults to the Supabase-backed repository.
@@ -44,6 +45,9 @@ class InventoryPage extends StatefulWidget {
 
   /// Opens the real camera/gallery picker; replaced in tests.
   final PhotoPicker picker;
+
+  /// Injected in tests; defaults to the real detector and Supabase.
+  final PhotoScanDependencies? photoScanDependencies;
 
   @override
   State<InventoryPage> createState() => _InventoryPageState();
@@ -129,6 +133,8 @@ class _InventoryPageState extends State<InventoryPage> {
           ? {for (final item in items) item.partNumber: item.quantity}
           : null,
       picker: widget.picker,
+      dependencies: widget.photoScanDependencies ??
+          PhotoScanDependencies(scanRepository: widget.scanRepository),
     );
     if (!mounted) return;
     await _controller.refresh();

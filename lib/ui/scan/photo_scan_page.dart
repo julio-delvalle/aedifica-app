@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:camera_test_app/config/app_config.dart';
@@ -7,12 +8,16 @@ import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/catalog_repository.dart';
 import 'package:camera_test_app/data/detector_client.dart';
 import 'package:camera_test_app/data/detector_prediction.dart';
+import 'package:camera_test_app/data/inventory_repository.dart';
+import 'package:camera_test_app/data/scan_repository.dart';
 import 'package:camera_test_app/ui/home/scan_session_guard.dart';
 import 'package:camera_test_app/ui/inventory/build_compatibility_controller.dart';
 import 'package:camera_test_app/ui/inventory/build_compatibility_page.dart'
     show catalogBuildCover;
 import 'package:camera_test_app/ui/legoModelDetail/lego_model_detail_page.dart';
 import 'package:camera_test_app/ui/models/lego_build_model.dart';
+import 'package:camera_test_app/ui/scan/scan_image_view.dart'
+    show ImageSizeResolver, resolveDecodedImageSize;
 import 'package:camera_test_app/ui/scan/scan_review_page.dart';
 import 'package:camera_test_app/ui/theme/graphite_theme.dart';
 import 'package:camera_test_app/ui/widgets/coverage_indicator.dart';
@@ -33,7 +38,14 @@ enum PhotoScanPurpose {
   addToInventory,
 }
 
+/// Sends a photo to the detector and returns its decoded JSON answer.
+typedef DetectorRequester = Future<Object?> Function(Uint8List imageBytes);
+
 /// Analyzes one photo with the detector (formerly CameraScreen, M2.4/M4).
+///
+/// For [PhotoScanPurpose.addToInventory] the page stays under the review it
+/// opens and closes only when that review is closed, so whoever pushed this
+/// page is resumed once the review (and any confirmation) is over.
 class PhotoScanPage extends StatefulWidget {
   const PhotoScanPage({
     super.key,
@@ -42,6 +54,10 @@ class PhotoScanPage extends StatefulWidget {
     required this.purpose,
     this.catalogRepository,
     this.authUserSource,
+    this.detector,
+    this.scanRepository,
+    this.inventoryRepository,
+    this.imageSizeResolver = resolveDecodedImageSize,
   });
 
   final File image;
@@ -53,6 +69,14 @@ class PhotoScanPage extends StatefulWidget {
   /// Injected in tests; default to the Supabase-backed implementations.
   final CatalogRepository? catalogRepository;
   final AuthUserSource? authUserSource;
+
+  /// Injected in tests; defaults to aedifica/13 on Roboflow.
+  final DetectorRequester? detector;
+
+  /// Passed to the review; injected in tests.
+  final ScanRepository? scanRepository;
+  final InventoryRepository? inventoryRepository;
+  final ImageSizeResolver imageSizeResolver;
 
   @override
   State<PhotoScanPage> createState() => _PhotoScanPageState();
@@ -122,7 +146,7 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
 
   // aedifica/13, the detector of record.
   Future<void> _sendImageOriginal() async {
-    if (AppConfig.roboflowApiKey.isEmpty) {
+    if (widget.detector == null && AppConfig.roboflowApiKey.isEmpty) {
       _showMessage(
           'Falta configurar ROBOFLOW_API_KEY para poder detectar piezas.');
       return;
@@ -143,11 +167,13 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
 
       // aedifica/13 on Roboflow's serverless API. HTTP errors, timeouts and
       // unreadable answers throw DetectorRequestException (handled below).
-      final responseData = await requestDetection(
-        client: _detectorClient,
-        apiKey: AppConfig.roboflowApiKey,
-        imageBytes: bytes,
-      );
+      final responseData = widget.detector != null
+          ? await widget.detector!(bytes)
+          : await requestDetection(
+              client: _detectorClient,
+              apiKey: AppConfig.roboflowApiKey,
+              imageBytes: bytes,
+            );
       if (!mounted) return;
 
       // The body is not logged: only how many boxes came back.
@@ -183,7 +209,14 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
             sessionStillValid &&
             savable != null &&
             savable.predictions.isNotEmpty) {
-          _openReview(ticket, savable, replace: true);
+          // Shown under the review until it closes; then this page closes
+          // too, ending the «Agregar piezas» flow for whoever opened it.
+          final reviewed = _openReview(ticket, savable);
+          if (reviewed != null) {
+            setState(() => _isLoading = false);
+            await reviewed;
+            if (mounted) Navigator.of(context).pop();
+          }
           return;
         }
       }
@@ -386,12 +419,13 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
   /// [ticket], if that session is still current. The draft (and its scan
   /// id) is created here, once, on an explicit action; nothing is written
   /// just because a photo was analyzed.
-  void _openReview(
-    ScanCaptureTicket ticket,
-    DetectorResult result, {
-    bool replace = false,
-  }) {
-    if (!mounted) return;
+  /// Opens the review of [result] as a new draft owned by the session in
+  /// [ticket], if that session is still current, and returns the review
+  /// route's Future (completed when the review closes). The draft (and its
+  /// scan id) is created here, once, on an explicit action; nothing is
+  /// written just because a photo was analyzed.
+  Future<void>? _openReview(ScanCaptureTicket ticket, DetectorResult result) {
+    if (!mounted) return null;
     final draft = _sessionGuard.draftFor(
       ticket,
       photoGeneration: _photoGeneration,
@@ -401,16 +435,17 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
     );
     if (draft == null) {
       _showMessage(_sessionChangedMessage);
-      return;
+      return null;
     }
-    final route = MaterialPageRoute<void>(
-      builder: (context) => ScanReviewPage(draft: draft),
-    );
-    if (replace) {
-      Navigator.of(context).pushReplacement(route);
-    } else {
-      Navigator.of(context).push(route);
-    }
+    return Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (context) => ScanReviewPage(
+        draft: draft,
+        scanRepository: widget.scanRepository,
+        inventoryRepository: widget.inventoryRepository,
+        authUserSource: widget.authUserSource,
+        imageSizeResolver: widget.imageSizeResolver,
+      ),
+    ));
   }
 
   void _openBuild(BuildEvaluation evaluation) {

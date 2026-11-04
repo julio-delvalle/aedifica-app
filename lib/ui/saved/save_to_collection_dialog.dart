@@ -46,10 +46,32 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
   bool _creating = false;
   bool _removing = false;
 
+  /// The session this dialog was opened in; it closes if that ends.
+  late final int _sessionEpoch = widget.controller.sessionEpoch;
+  bool _closing = false;
+
   SavedModelsController get _controller => widget.controller;
+
+  bool get _sameSession => _controller.sessionEpoch == _sessionEpoch;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_closeIfSessionChanged);
+  }
+
+  /// Another account (or none) is current now: nothing here belongs to it.
+  void _closeIfSessionChanged() {
+    if (_sameSession || _closing || !mounted) return;
+    _closing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context).pop();
+    });
+  }
 
   @override
   void dispose() {
+    _controller.removeListener(_closeIfSessionChanged);
     _nameController.dispose();
     super.dispose();
   }
@@ -61,6 +83,7 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
       };
 
   Future<void> _toggle(SavedCollection collection, bool member) async {
+    if (!_sameSession) return;
     setState(() => _selectorError = null);
     try {
       await _controller.setMembership(
@@ -76,6 +99,7 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
   }
 
   Future<void> _create() async {
+    if (!_sameSession) return;
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(() => _nameError = 'Escribe un nombre para la colección.');
@@ -101,6 +125,8 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
       });
       return;
     }
+    // Never chain the membership for a session other than the creator's.
+    if (!mounted || !_sameSession) return;
     String? membershipError;
     try {
       await _controller.setMembership(
@@ -130,6 +156,7 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
   }
 
   Future<void> _unsave() async {
+    if (!_sameSession) return;
     setState(() {
       _removing = true;
       _selectorError = null;
@@ -171,13 +198,18 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
     final snapshot = _controller.snapshot;
     final members = snapshot.collectionsOf(widget.buildId);
     final saved = snapshot.isSaved(widget.buildId);
+    // Collections are only listed once they were read at least once.
+    final loaded = _controller.status == SavedModelsStatus.ready;
+    final reading = _controller.status == SavedModelsStatus.loading;
 
     return GraphiteDialogFrame(
       key: const ValueKey('save-to-collection'),
       title: 'Guardar en colección',
       description: saved
           ? 'Opcional. El modelo ya está en Todos los guardados.'
-          : 'Este modelo ya no está en Guardados.',
+          : loaded
+              ? 'Este modelo ya no está en Guardados.'
+              : 'No se pudo comprobar si este modelo está en Guardados.',
       actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -204,7 +236,34 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
                 ],
               ),
             ),
-          if (snapshot.collections.isEmpty)
+          if (!loaded || _controller.refreshFailed)
+            Padding(
+              key: const ValueKey('saved-refresh-failed'),
+              padding: const EdgeInsets.only(bottom: GraphiteSpacing.s),
+              child: Row(
+                children: [
+                  Icon(Icons.sync_problem, size: 18, color: g.textSecondary),
+                  const SizedBox(width: GraphiteSpacing.s),
+                  Expanded(
+                    child: Text(
+                      reading
+                          ? 'Cargando tus colecciones…'
+                          : loaded
+                              ? 'No se pudo actualizar la lista; puede no '
+                                  'estar al día.'
+                              : 'No se pudieron cargar tus colecciones.',
+                      style: textTheme.bodySmall,
+                    ),
+                  ),
+                  if (!reading)
+                    TextButton(
+                      onPressed: _controller.refresh,
+                      child: const Text('Reintentar'),
+                    ),
+                ],
+              ),
+            ),
+          if (loaded && snapshot.collections.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: GraphiteSpacing.s),
               child: Text('Aún no tienes colecciones.',
@@ -226,6 +285,7 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
               value: members.contains(collection.id),
               onChanged: !saved ||
                       _removing ||
+                      !_sameSession ||
                       _controller.isBusy('${collection.id}/${widget.buildId}')
                   ? null
                   : (value) => _toggle(collection, value ?? false),
@@ -251,7 +311,7 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
             ),
           const SizedBox(height: GraphiteSpacing.m),
           OutlinedButton.icon(
-            onPressed: !saved || _removing
+            onPressed: !saved || !loaded || _removing
                 ? null
                 : () => setState(() {
                       _step = _Step.newCollection;
