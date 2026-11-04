@@ -177,7 +177,7 @@ class _ScanImageViewState extends State<ScanImageView> {
                       'imagen analizada (${widget.analyzedWidth} × '
                       '${widget.analyzedHeight}); las cajas no se muestran '
                       'para no ubicarlas mal.',
-              style: const TextStyle(color: Colors.grey),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
       ],

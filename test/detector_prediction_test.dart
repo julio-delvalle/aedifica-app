@@ -7,7 +7,7 @@ import 'dart:io';
 
 import 'package:camera_test_app/data/catalog_repository.dart';
 import 'package:camera_test_app/data/detector_prediction.dart';
-import 'package:camera_test_app/ui/home/camera_screen.dart';
+import 'package:camera_test_app/ui/scan/photo_scan_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The resolved_model.model_id Roboflow actually returns for aedifica/13,

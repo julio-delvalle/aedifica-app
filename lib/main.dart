@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:camera_test_app/config/app_config.dart';
+import 'package:camera_test_app/config/appearance_controller.dart';
 import 'package:camera_test_app/ui/bottom_navbar.dart';
-import 'package:camera_test_app/ui/profile/login_page.dart'; // Import your login page
-import 'package:camera_test_app/ui/profile/registration_page.dart'; // Import your registration page
+import 'package:camera_test_app/ui/profile/login_page.dart';
+import 'package:camera_test_app/ui/profile/registration_page.dart';
+import 'package:camera_test_app/ui/theme/graphite_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,26 +16,34 @@ Future<void> main() async {
     url: AppConfig.supabaseUrl,
     anonKey: AppConfig.supabasePublishableKey,
   );
-  runApp(const MyApp());
+  final appearance = AppearanceController();
+  await appearance.load();
+  runApp(MyApp(appearance: appearance));
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, required this.appearance});
+
+  final AppearanceController appearance;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Test de cámara',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.orangeAccent),
-        useMaterial3: true,
+    return AppearanceScope(
+      controller: appearance,
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: appearance,
+        builder: (context, mode, _) => MaterialApp(
+          title: 'aedifica',
+          theme: buildGraphiteTheme(Brightness.light),
+          darkTheme: buildGraphiteTheme(Brightness.dark),
+          themeMode: mode,
+          home: PersistentBottomBarScaffold(),
+          routes: {
+            '/login': (context) => const LoginPage(),
+            '/register': (context) => const RegistrationPage(),
+          },
+        ),
       ),
-      home: PersistentBottomBarScaffold(),
-      routes: {
-        '/login': (context) => const LoginPage(),
-        '/register': (context) => const RegistrationPage(),
-        // Add other routes if needed
-      },
     );
   }
 }

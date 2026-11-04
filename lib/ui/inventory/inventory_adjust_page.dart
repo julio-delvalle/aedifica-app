@@ -80,7 +80,6 @@ class _InventoryAdjustPageState extends State<InventoryAdjustPage> {
           child: Scaffold(
             appBar: AppBar(
               title: const Text('Ajustar inventario'),
-              backgroundColor: Theme.of(context).colorScheme.inversePrimary,
             ),
             body: !_controller.isSignedIn
                 ? _buildSignedOutView(context)
@@ -200,7 +199,7 @@ class _InventoryAdjustPageState extends State<InventoryAdjustPage> {
           children: [
             Text(
               message,
-              style: const TextStyle(color: Colors.grey),
+              style: Theme.of(context).textTheme.bodySmall,
               textAlign: TextAlign.center,
             ),
             if (action != null) ...[

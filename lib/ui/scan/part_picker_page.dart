@@ -73,7 +73,6 @@ class _PartPickerPageState extends State<PartPickerPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
       ),
       body: Column(
         children: [
@@ -141,7 +140,7 @@ class _PartPickerPageState extends State<PartPickerPage> {
           children: [
             Text(
               message,
-              style: const TextStyle(color: Colors.grey),
+              style: Theme.of(context).textTheme.bodySmall,
               textAlign: TextAlign.center,
             ),
             if (action != null) ...[

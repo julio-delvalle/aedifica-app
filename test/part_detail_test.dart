@@ -429,7 +429,7 @@ void main() {
       expect(find.text('Sin existencias'), findsOneWidget);
       expect(find.text('×0'), findsNothing);
 
-      await tester.tap(find.text('Pieza 3003'));
+      await tester.tap(find.text('Ref. 3003'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, 'Pieza 3003'), findsOneWidget);
       expect(find.text('Sin existencias'), findsOneWidget);
@@ -1245,7 +1245,7 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Pieza 3001'));
+      await tester.tap(find.text('Ref. 3001'));
       await tester.pumpAndSettle();
       await confirmUndo(tester);
       await tester.pumpAndSettle();
