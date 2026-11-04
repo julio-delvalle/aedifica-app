@@ -72,8 +72,9 @@ class _BuildPageState extends State<BuildPage>
       vsync: this,
       initialIndex: widget.initialSection.index,
     )..addListener(_onTabIndexChanged);
-    if (widget.initialSection == BuildSection.withMyPieces)
+    if (widget.initialSection == BuildSection.withMyPieces) {
       _showCompatibility();
+    }
   }
 
   bool _compatibilityStarted = false;
