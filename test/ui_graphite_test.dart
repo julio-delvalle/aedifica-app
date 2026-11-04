@@ -732,6 +732,7 @@ void main() {
       WidgetTester tester, {
       List<ScanRecord> pending = const [],
       String? user = userA,
+      String? name = 'Ana María López',
     }) async {
       setPhone(tester, size: const Size(360, 2400));
       final inventory = FakeInventoryRepository();
@@ -757,6 +758,7 @@ void main() {
             authUserSource: FakeAuthUserSource(user),
             coverImageBuilder: noImage,
             partImageBuilder: noImage,
+            userNameOf: () => name,
           ),
         ),
       ));
@@ -826,6 +828,8 @@ void main() {
       final (signedOut, _) = await pumpHome(tester, user: null);
       await tester.pumpAndSettle();
       expect(signedOut.calls, isEmpty);
+      expect(find.text('Inicio'), findsOneWidget);
+      expect(find.textContaining('Hola'), findsNothing);
       expect(find.text('Inicia sesión para ver tus piezas'), findsOneWidget);
       expect(
           find.text(
@@ -833,6 +837,41 @@ void main() {
           findsOneWidget);
       expect(find.textContaining('%'), findsNothing);
     });
+  });
+
+  testWidgets('Inicio: a session without a name on record says «Hola»',
+      (tester) async {
+    setPhone(tester);
+    final selected = ValueNotifier(AppTab.home);
+    final section = ValueNotifier(BuildSection.explore);
+    addTearDown(selected.dispose);
+    addTearDown(section.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: AppShellScope(
+        selectedTab: selected,
+        buildSection: section,
+        goTo: (tab, {section}) {},
+        child: HomePage(
+          catalogRepository: InstantCatalog(catalog),
+          inventoryRepository: FakeInventoryRepository(),
+          scanRepository: FakeScanRepository(),
+          authUserSource: FakeAuthUserSource(userA),
+          coverImageBuilder: noImage,
+          userNameOf: () => '   ',
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('Hola'), findsOneWidget);
+    expect(find.text('Inicio'), findsNothing);
+  });
+
+  test('firstName keeps only the first word, never invents one', () {
+    expect(firstName('  Julio Del Valle '), 'Julio');
+    expect(firstName('Ana'), 'Ana');
+    expect(firstName(''), isNull);
+    expect(firstName('   '), isNull);
+    expect(firstName(null), isNull);
   });
 
   group('Guardados', () {

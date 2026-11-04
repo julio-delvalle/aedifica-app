@@ -17,6 +17,7 @@ import 'package:camera_test_app/ui/theme/graphite_theme.dart';
 import 'package:camera_test_app/ui/widgets/coverage_indicator.dart';
 import 'package:camera_test_app/ui/widgets/graphite_widgets.dart';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// «Inicio»: a four-column composition of blocks, like phone widgets.
 ///
@@ -34,6 +35,7 @@ class HomePage extends StatefulWidget {
     this.coverImageBuilder,
     this.partImageBuilder,
     this.picker = pickPhotoWithImagePicker,
+    this.userNameOf,
   });
 
   /// Injected in tests; default to the Supabase-backed implementations.
@@ -44,6 +46,10 @@ class HomePage extends StatefulWidget {
   final PartImageBuilder? coverImageBuilder;
   final PartImageBuilder? partImageBuilder;
   final PhotoPicker picker;
+
+  /// The signed-in user's name; injected in tests, read from the Supabase
+  /// user's metadata (the «name» given at registration) otherwise.
+  final String? Function()? userNameOf;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -200,7 +206,7 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Semantics(
                   header: true,
-                  child: Text('Inicio',
+                  child: Text(_greeting(),
                       style: Theme.of(context).textTheme.headlineMedium),
                 ),
                 const SizedBox(height: GraphiteSpacing.l),
@@ -251,6 +257,17 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+  }
+
+  /// «Hola, Julio» with a session, «Inicio» without one. Without a name on
+  /// record it reads «Hola»: no name is invented.
+  String _greeting() {
+    if (_authUserSource.currentUserId == null) return 'Inicio';
+    final name = firstName(widget.userNameOf != null
+        ? widget.userNameOf!()
+        : Supabase.instance.client.auth.currentUser?.userMetadata?['name']
+            as String?);
+    return name == null ? 'Hola' : 'Hola, $name';
   }
 
   String _inventorySummary() {
@@ -555,4 +572,10 @@ class _PendingStrip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The first word of [fullName], or null when it is missing or blank.
+String? firstName(String? fullName) {
+  final words = fullName?.trim().split(RegExp(r'\s+')) ?? const [];
+  return words.isEmpty || words.first.isEmpty ? null : words.first;
 }
