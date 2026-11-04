@@ -12,7 +12,7 @@ import 'package:camera_test_app/ui/widgets/graphite_dialog.dart';
 import 'package:camera_test_app/ui/widgets/graphite_widgets.dart';
 import 'package:flutter/material.dart';
 
-/// «Guardados»: «Todo» always first, then the personal collections. There
+/// «Guardados»: «Todos los guardados» always first, then the personal collections. There
 /// is no general «create collection» button here: collections are created
 /// from «Guardar en colección».
 class SavedView extends StatefulWidget {
@@ -174,7 +174,7 @@ class _SavedViewState extends State<SavedView>
         FlowGrid(children: [
           GroupCard(
             key: const ValueKey('saved-all'),
-            title: 'Todo',
+            title: 'Todos los guardados',
             meta: _countLabel(snapshot.savedBuildIds.length),
             image: _cover(context, snapshot.savedBuildIds),
             onTap: () => _open(null),
@@ -246,7 +246,7 @@ class _DemoNotice extends StatelessWidget {
 
 enum _ModelAction { removeFromCollection, unsave }
 
-/// «Todo» ([collectionId] null) or one personal collection.
+/// «Todos los guardados» ([collectionId] null) or one personal collection.
 class SavedCollectionPage extends StatelessWidget {
   const SavedCollectionPage({
     super.key,
@@ -309,7 +309,7 @@ class SavedCollectionPage extends StatelessWidget {
       context,
       title: 'Eliminar colección',
       message: 'Se eliminará «${collection.name}». Sus modelos seguirán en '
-          'Todo.',
+          'Todos los guardados.',
       confirmLabel: 'Eliminar',
     );
     if (!confirmed || !context.mounted) return;
@@ -332,7 +332,7 @@ class SavedCollectionPage extends StatelessWidget {
             value: _ModelAction.removeFromCollection,
             icon: Icons.playlist_remove,
             label: 'Quitar de esta colección',
-            description: 'Seguirá en Todo',
+            description: 'Seguirá en Todos los guardados',
           ),
         const ActionOption(
           value: _ModelAction.unsave,
@@ -388,7 +388,7 @@ class SavedCollectionPage extends StatelessWidget {
             ),
           );
         }
-        final title = isAll ? 'Todo' : collection!.name;
+        final title = isAll ? 'Todos los guardados' : collection!.name;
         final ids =
             isAll ? controller.snapshot.savedBuildIds : collection!.buildIds;
         final builds = ids.map((id) => catalog[id]).whereType<CatalogBuild>();

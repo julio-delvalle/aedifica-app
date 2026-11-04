@@ -5,7 +5,7 @@ import 'package:camera_test_app/ui/widgets/graphite_dialog.dart';
 import 'package:flutter/material.dart';
 
 /// Opens «Guardar en colección» for a model that is already saved in
-/// «Todo». Choosing collections is optional: closing it in any way keeps
+/// «Todos los guardados». Choosing collections is optional: closing it in any way keeps
 /// the model saved.
 Future<void> showSaveToCollectionDialog(
   BuildContext context, {
@@ -176,7 +176,7 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
       key: const ValueKey('save-to-collection'),
       title: 'Guardar en colección',
       description: saved
-          ? 'Opcional. El modelo ya está guardado en Todo.'
+          ? 'Opcional. El modelo ya está en Todos los guardados.'
           : 'Este modelo ya no está en Guardados.',
       actions: [
         FilledButton(

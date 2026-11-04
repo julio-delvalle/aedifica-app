@@ -75,12 +75,12 @@ class SavedModelsController extends ChangeNotifier {
     _notify();
   }
 
-  /// Saves [buildId] in «Todo». Throws the repository's failure; returns
+  /// Saves [buildId] in «Todos los guardados». Throws the repository's failure; returns
   /// normally only when the save really succeeded.
   Future<void> save(String buildId) =>
       _write(buildId, (userId) => _repository.saveModel(userId, buildId));
 
-  /// Removes [buildId] from «Todo» and from all its collections.
+  /// Removes [buildId] from «Todos los guardados» and from all its collections.
   Future<void> unsave(String buildId) =>
       _write(buildId, (userId) => _repository.unsaveModel(userId, buildId));
 

@@ -14,7 +14,7 @@ abajo son orientativos y no sustituyen la inspección del esquema real.
 |---|---|---|
 | Guardar / Guardado en el detalle | Terminada | **Sin backend.** El repositorio por defecto falla siempre con `SavedModelsUnavailableException`; la UI muestra «Guardados todavía no está conectado a tu cuenta. No se guardó nada.» y nunca presenta el modelo como guardado. |
 | «Guardar en colección» (selector, nueva colección, quitar) | Terminada | Sin backend (mismo repositorio). |
-| Construir → Guardados (Todo + colecciones) | Terminada | Sin backend: muestra el estado «Guardados todavía no está conectado». |
+| Construir → Guardados (Todos los guardados + colecciones) | Terminada | Sin backend: muestra el estado «Guardados todavía no está conectado». |
 | Construir → Explorar → Temáticas | Terminada | **Provisional**: Naturaleza y Animales salen del mapeo por nombre que ya existía en la app (`ProvisionalBuildThemeRepository`). Objetos y Letras y números existen sin modelos y no se muestran. |
 | Modo demostración | Disponible | `--dart-define=AEDIFICA_SAVED_DEMO=true` activa `InMemorySavedModelsRepository(demo: true)`. Se marca en pantalla con «Demo» / «Modo demostración: no se guarda en tu cuenta». Se pierde al cerrar la app. Solo para revisar la UI. |
 
@@ -45,16 +45,16 @@ abstract class SavedModelsRepository {
 
 1. **Propietario.** Todo se filtra por el usuario autenticado. El `userId` del cliente es
    informativo: RLS debe imponer `user_id = auth.uid()` en lectura y escritura.
-2. **«Todo» no es una colección.** Es el conjunto de modelos guardados. No se puede borrar ni
+2. **«Todos los guardados» no es una colección.** Es el conjunto de modelos guardados. No se puede borrar ni
    renombrar. No debe existir como fila de colección.
 3. **Unicidad usuario/modelo.** `saveModel` es idempotente: guardar un modelo ya guardado
    termina con éxito y no duplica (clave única `(user_id, build_id)`).
 4. **Varias colecciones por modelo.** Pertenencia con clave única
-   `(collection_id, build_id)`. Marcar colecciones no duplica el modelo en Todo.
+   `(collection_id, build_id)`. Marcar colecciones no duplica el modelo en Todos los guardados.
 5. **Pertenencia requiere guardado.** `setMembership(member: true)` sobre un modelo no
    guardado debe fallar con un error comprensible (la UI solo lo permite tras guardar).
 6. **`unsaveModel` quita también sus pertenencias**, de forma atómica.
-7. **`deleteCollection` conserva los modelos en Todo** (solo borra la colección y sus
+7. **`deleteCollection` conserva los modelos en Todos los guardados** (solo borra la colección y sus
    pertenencias).
 8. **Nombre de colección:** recortado, no vacío, máximo 60 caracteres (límite de la UI);
    se recomienda unicidad por usuario sin distinguir mayúsculas. La UI ya valida vacío y

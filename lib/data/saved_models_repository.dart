@@ -1,6 +1,6 @@
 import 'package:uuid/uuid.dart';
 
-/// A personal collection of saved models. «Todo» is not one of these: it is
+/// A personal collection of saved models. «Todos los guardados» is not one of these: it is
 /// the set of every saved model, see [SavedModelsSnapshot.savedBuildIds].
 class SavedCollection {
   const SavedCollection({
@@ -16,7 +16,7 @@ class SavedCollection {
   final List<String> buildIds;
 }
 
-/// Everything one user has saved: the models in «Todo» (most recent first)
+/// Everything one user has saved: the models in «Todos los guardados» (most recent first)
 /// and their personal collections.
 class SavedModelsSnapshot {
   const SavedModelsSnapshot({
@@ -57,7 +57,7 @@ class SavedModelsException implements Exception {
   String toString() => 'SavedModelsException($message)';
 }
 
-/// Saved models («Todo») and personal collections of the signed-in user.
+/// Saved models («Todos los guardados») and personal collections of the signed-in user.
 ///
 /// Contract (see docs/ui-backend-handoff.md): every operation is scoped to
 /// [userId]; saving is idempotent (one row per user/model); a model can be
@@ -74,10 +74,10 @@ abstract class SavedModelsRepository {
 
   Future<SavedModelsSnapshot> load(String userId);
 
-  /// Adds [buildId] to «Todo». Saving an already saved model succeeds.
+  /// Adds [buildId] to «Todos los guardados». Saving an already saved model succeeds.
   Future<void> saveModel(String userId, String buildId);
 
-  /// Removes [buildId] from «Todo» and from every collection.
+  /// Removes [buildId] from «Todos los guardados» and from every collection.
   Future<void> unsaveModel(String userId, String buildId);
 
   /// [name] is trimmed and must not be blank.

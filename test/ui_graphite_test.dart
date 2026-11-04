@@ -174,7 +174,8 @@ Finder dialogText(String text) =>
 
 void main() {
   group('Guardar en colección', () {
-    testWidgets('Guardar saves in Todo and opens the selector at once',
+    testWidgets(
+        'Guardar saves in Todos los guardados and opens the selector at once',
         (tester) async {
       final repository = RecordingSavedRepository();
       final saved = await pumpDetail(tester, repository: repository);
@@ -186,14 +187,15 @@ void main() {
       expect(saved.isSaved(torre.id), isTrue);
       expect(find.byType(Dialog), findsOneWidget);
       expect(dialogText('Guardar en colección'), findsOneWidget);
-      expect(dialogText('Opcional. El modelo ya está guardado en Todo.'),
+      expect(dialogText('Opcional. El modelo ya está en Todos los guardados.'),
           findsOneWidget);
       // No intermediate notice or «Elegir colección» step.
       expect(find.text('Elegir colección'), findsNothing);
       expect(find.byType(BottomSheet), findsNothing);
     });
 
-    testWidgets('closing without a collection keeps the model in Todo',
+    testWidgets(
+        'closing without a collection keeps the model in Todos los guardados',
         (tester) async {
       final repository = RecordingSavedRepository();
       final saved = await pumpDetail(tester, repository: repository);
@@ -226,7 +228,8 @@ void main() {
           reason: '«Guardado» never saves again nor unsaves');
     });
 
-    testWidgets('several collections can be chosen; Todo has it once',
+    testWidgets(
+        'several collections can be chosen; Todos los guardados has it once',
         (tester) async {
       final repository = RecordingSavedRepository();
       final a = await repository.createCollection(userA, 'Para el fin');
@@ -397,7 +400,7 @@ void main() {
 
       expect(find.textContaining('El servidor no respondió.'), findsOneWidget);
       expect(saved.isSaved(torre.id), isTrue);
-      expect(dialogText('Opcional. El modelo ya está guardado en Todo.'),
+      expect(dialogText('Opcional. El modelo ya está en Todos los guardados.'),
           findsOneWidget);
     });
 
@@ -429,7 +432,7 @@ void main() {
       expect(find.text(const SavedModelsUnavailableException().message),
           findsOneWidget);
       expect(find.text('Guardado'), findsNothing);
-      expect(find.text('Opcional. El modelo ya está guardado en Todo.'),
+      expect(find.text('Opcional. El modelo ya está en Todos los guardados.'),
           findsNothing);
     });
   });
@@ -901,7 +904,8 @@ void main() {
       return controller;
     }
 
-    testWidgets('Todo first, then collections; no general create button',
+    testWidgets(
+        'Todos los guardados first, then collections; no general create button',
         (tester) async {
       final repository = InMemorySavedModelsRepository();
       await repository.saveModel(userA, torre.id);
@@ -915,14 +919,14 @@ void main() {
       final regalos =
           tester.getTopLeft(find.byKey(ValueKey('saved-collection-${c.id}')));
       expect(all.dy <= regalos.dy && all.dx < regalos.dx, isTrue);
-      expect(find.text('Todo'), findsOneWidget);
+      expect(find.text('Todos los guardados'), findsOneWidget);
       expect(find.text('2 modelos'), findsOneWidget);
       expect(find.text('1 modelo'), findsOneWidget);
       expect(find.text('Nueva colección'), findsNothing);
       expect(find.byIcon(Icons.add), findsNothing);
     });
 
-    testWidgets('deleting a collection keeps its models in Todo',
+    testWidgets('deleting a collection keeps its models in Todos los guardados',
         (tester) async {
       final repository = InMemorySavedModelsRepository();
       await repository.saveModel(userA, torre.id);
@@ -935,21 +939,21 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Eliminar colección'));
       await tester.pumpAndSettle();
-      expect(
-          find.textContaining('Sus modelos seguirán en Todo'), findsOneWidget);
+      expect(find.textContaining('Sus modelos seguirán en Todos los guardados'),
+          findsOneWidget);
       await tester.tap(find.text('Eliminar'));
       await tester.pumpAndSettle();
 
       expect(controller.snapshot.collections, isEmpty);
       expect(controller.snapshot.savedBuildIds, [torre.id]);
-      expect(find.text('Todo'), findsOneWidget);
+      expect(find.text('Todos los guardados'), findsOneWidget);
     });
 
     testWidgets('unconnected backend: explained, never presented as saved',
         (tester) async {
       await pumpSaved(tester, const UnconnectedSavedModelsRepository());
       expect(find.text('Guardados todavía no está conectado'), findsOneWidget);
-      expect(find.text('Todo'), findsNothing);
+      expect(find.text('Todos los guardados'), findsNothing);
     });
 
     test('the default repository is unconnected unless the demo is enabled',
