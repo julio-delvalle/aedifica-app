@@ -35,6 +35,8 @@ class DetectorPrediction {
 /// Every individual prediction of one detector response, plus the image size
 /// its pixel coordinates refer to.
 class DetectorResult {
+  /// Aedifica's canonical id of the detector ([persistedDetectorModelId]),
+  /// not the `resolved_model.model_id` Roboflow returned.
   final String modelId;
   final int imageWidth;
   final int imageHeight;
@@ -59,12 +61,43 @@ class DetectorResponseException implements Exception {
   String toString() => 'DetectorResponseException($message)';
 }
 
-/// The only detector whose scans are persisted (M2.4). Its classes and their
-/// parts live in public.detector_classes; nothing here maps labels to parts.
-const String persistedDetectorModelId = 'aedifica/11';
+/// Roboflow project and version of the detector the app calls (M4: the
+/// YOLO26l candidate published as aedifica/13). scan_repository looks the
+/// same pair up in public.detector_models.
+const String detectorModelName = 'aedifica';
+const String detectorModelVersion = '13';
+
+/// The only detector whose scans are persisted, by Aedifica's canonical id:
+/// the requested endpoint path and the public.detector_models entry. Its
+/// classes and their parts live in public.detector_classes; the persisted
+/// flow never maps labels to parts on the client.
+const String persistedDetectorModelId =
+    '$detectorModelName/$detectorModelVersion';
+
+/// The `resolved_model.model_id` Roboflow returns for requests to
+/// [persistedDetectorModelId]. It is not the same string: Roboflow serves the
+/// weights published as aedifica/13 under this alias, as observed in 30 real
+/// responses (M4, 2026-10-22; package b52f1abcfce2895b9ec8b010689e3317,
+/// onnx/fp32, which is recorded but not required). Compared exactly; any
+/// other value, including the canonical id, is refused until reviewed.
+const String servedDetectorModelId = 'jdelvallegalileo/aedifica-13-yolo26l-t1';
+
+/// The complete class_id -> label taxonomy of aedifica/13; each label is
+/// the catalog part number. Any other pair in a response breaks the contract.
+/// Mirrors the supported rows of public.detector_classes for this model; the
+/// quick scan counts with it without touching the database.
+const Map<int, String> detectorTaxonomy = {
+  0: '3003',
+  1: '3001',
+  2: '3040',
+};
 
 /// Parses a Roboflow response from [persistedDetectorModelId] into individual
-/// normalized predictions.
+/// normalized predictions. `resolved_model.model_id` is read from the
+/// response body as Roboflow returned it (the app never adds or rewrites it)
+/// and must equal [servedDetectorModelId]; the result then carries the
+/// canonical [persistedDetectorModelId]. Every (class_id, class) pair must
+/// belong to [detectorTaxonomy].
 ///
 /// Values are validated, never repaired: a single malformed prediction makes
 /// the whole response unsavable (no box is skipped silently). An empty
@@ -81,7 +114,7 @@ DetectorResult parseDetectorResponse(Object? json) {
     throw const DetectorResponseException(
         'La respuesta no indica qué modelo la generó.');
   }
-  if (modelId != persistedDetectorModelId) {
+  if (modelId != servedDetectorModelId) {
     throw DetectorResponseException(
         'La respuesta proviene del modelo $modelId; solo se pueden guardar '
         'resultados de $persistedDetectorModelId.');
@@ -111,7 +144,9 @@ DetectorResult parseDetectorResponse(Object? json) {
   }
 
   return DetectorResult(
-    modelId: modelId,
+    // The served alias was checked above; internally the result belongs to
+    // the canonical id that the registry and scan contracts use.
+    modelId: persistedDetectorModelId,
     imageWidth: width,
     imageHeight: height,
     predictions: List.unmodifiable(predictions),
@@ -141,6 +176,9 @@ DetectorPrediction _parsePrediction(
   final rawClass = raw['class'];
   if (rawClass is! String || rawClass.trim().isEmpty) {
     fail('no incluye la clase detectada.');
+  }
+  if (detectorTaxonomy[classId.toInt()] != rawClass) {
+    fail('tiene una clase que no pertenece a $persistedDetectorModelId.');
   }
 
   final confidence = _finite(raw['confidence']);

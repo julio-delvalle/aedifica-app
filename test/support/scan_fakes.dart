@@ -43,12 +43,15 @@ const partNames = {
   '3001': 'Brick 2 x 4',
   '3003': 'Brick 2 x 2',
   '3023': 'Plate 1 x 2',
+  '3040': 'Slope Brick 2 x 1',
 };
 
-/// The registry seeded for roboflow/aedifica/11.
+/// The registry seeded for roboflow/aedifica/13 (15/3040 belongs to /12
+/// only, so it stays unrecognised here).
 String? registeredPart(int classId, String rawClass) {
   if (classId == 0 && rawClass == '3003') return '3003';
   if (classId == 1 && rawClass == '3001') return '3001';
+  if (classId == 2 && rawClass == '3040') return '3040';
   return null;
 }
 

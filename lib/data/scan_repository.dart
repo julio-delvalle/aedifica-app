@@ -148,7 +148,7 @@ enum ScanWriteFailure {
   /// No valid session.
   signedOut,
 
-  /// roboflow/aedifica/11 is not registered or not active.
+  /// roboflow/aedifica/13 is not registered or not active.
   modelUnavailable,
 
   /// The server rejected the payload as malformed.
@@ -190,9 +190,9 @@ class ScanRepository {
 
   final SupabaseClient _client;
 
+  /// Name and version come from detector_prediction.dart, the same pair the
+  /// request targets and the parser accepts.
   static const String detectorProvider = 'roboflow';
-  static const String detectorModelName = 'aedifica';
-  static const String detectorModelVersion = '11';
 
   static const String _detectionSelect =
       'id, class_id, raw_class, confidence, bbox_x, bbox_y, bbox_width, '
