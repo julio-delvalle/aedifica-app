@@ -76,7 +76,7 @@ Future<void> openAdjustFromInventory(
   } else {
     // M2.6: a row opens the part detail; «Ajustar cantidad» opens the
     // same M2.3 adjustment screen for that part.
-    await tester.tap(find.text('Pieza $tapRowPartNumber'));
+    await tester.tap(find.text('Ref. $tapRowPartNumber'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(OutlinedButton, 'Ajustar cantidad'));
   }

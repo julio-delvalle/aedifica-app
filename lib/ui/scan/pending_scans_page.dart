@@ -147,7 +147,6 @@ class _PendingScansPageState extends State<PendingScansPage> {
       builder: (context, _) => Scaffold(
         appBar: AppBar(
           title: const Text('Escaneos pendientes'),
-          backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         ),
         body: _buildBody(context),
       ),

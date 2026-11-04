@@ -3,17 +3,23 @@ import 'package:camera_test_app/config/app_config.dart';
 import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
 import 'package:camera_test_app/data/scan_repository.dart';
+import 'package:camera_test_app/ui/bottom_navbar.dart';
 import 'package:camera_test_app/ui/inventory/inventory_adjust_page.dart';
 import 'package:camera_test_app/ui/inventory/inventory_controller.dart';
 import 'package:camera_test_app/ui/inventory/part_detail_page.dart';
+import 'package:camera_test_app/ui/home/photo_flows.dart';
 import 'package:camera_test_app/ui/scan/pending_scans_page.dart';
+import 'package:camera_test_app/ui/theme/graphite_theme.dart';
+import 'package:camera_test_app/ui/widgets/graphite_widgets.dart';
 import 'package:flutter/material.dart';
 
 typedef PartImageBuilder = Widget Function(
     BuildContext context, String? imagePath);
 
-/// The signed-in user's current inventory (public.user_inventory joined with
-/// public.parts), with an entry point to manual adjustments.
+/// «Inventario», a tab of its own: the signed-in user's current inventory
+/// (public.user_inventory joined with public.parts) as a compact list, with
+/// «Agregar piezas», pending scans, manual adjustments and each part's
+/// history.
 class InventoryPage extends StatefulWidget {
   const InventoryPage({
     super.key,
@@ -21,6 +27,7 @@ class InventoryPage extends StatefulWidget {
     this.authUserSource,
     this.partImageBuilder,
     this.scanRepository,
+    this.picker = pickPhotoWithImagePicker,
   });
 
   /// Injected in tests; defaults to the Supabase-backed repository.
@@ -35,6 +42,9 @@ class InventoryPage extends StatefulWidget {
   /// Injected in tests; created on first use otherwise.
   final ScanRepository? scanRepository;
 
+  /// Opens the real camera/gallery picker; replaced in tests.
+  final PhotoPicker picker;
+
   @override
   State<InventoryPage> createState() => _InventoryPageState();
 }
@@ -43,6 +53,7 @@ class _InventoryPageState extends State<InventoryPage> {
   late final InventoryRepository _repository;
   late final AuthUserSource _authUserSource;
   late final InventoryController _controller;
+  AppShellScope? _shell;
 
   @override
   void initState() {
@@ -53,6 +64,22 @@ class _InventoryPageState extends State<InventoryPage> {
       repository: _repository,
       authUserSource: _authUserSource,
     )..start();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final shell = AppShellScope.maybeOf(context);
+    if (shell != _shell) {
+      _shell?.selectedTab.removeListener(_onTabChanged);
+      _shell = shell;
+      _shell?.selectedTab.addListener(_onTabChanged);
+    }
+  }
+
+  /// Back on «Inventario»: a scan may have been confirmed from Inicio.
+  void _onTabChanged() {
+    if (_shell?.selectedTab.value == AppTab.inventory) _controller.refresh();
   }
 
   /// Saved scans waiting for review. A scan confirmed there (M2.5) changes
@@ -90,6 +117,23 @@ class _InventoryPageState extends State<InventoryPage> {
     await _controller.refresh();
   }
 
+  /// The same «Agregar piezas» dialog as Inicio; re-reads on return.
+  Future<void> _openAddPieces() async {
+    final items = _controller.items;
+    await startAddPieces(
+      context,
+      inventoryRepository: _repository,
+      authUserSource: _authUserSource,
+      partImageBuilder: widget.partImageBuilder ?? catalogPartImage,
+      currentQuantities: _controller.status == InventoryStatus.ready
+          ? {for (final item in items) item.partNumber: item.quantity}
+          : null,
+      picker: widget.picker,
+    );
+    if (!mounted) return;
+    await _controller.refresh();
+  }
+
   /// Opens the part's detail and history (M2.6); the inventory is re-read on
   /// return, since an adjustment or an undo may have happened there.
   Future<void> _openDetail(InventoryItem item) async {
@@ -109,6 +153,7 @@ class _InventoryPageState extends State<InventoryPage> {
 
   @override
   void dispose() {
+    _shell?.selectedTab.removeListener(_onTabChanged);
     _controller.dispose();
     super.dispose();
   }
@@ -123,16 +168,20 @@ class _InventoryPageState extends State<InventoryPage> {
             !_controller.isRefreshing;
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('Mi inventario'),
-            backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+          appBar: BrandAppBar(
             actions: [
-              if (_controller.isSignedIn)
+              if (_controller.isSignedIn) ...[
+                IconButton(
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  tooltip: 'Agregar piezas',
+                  onPressed: _openAddPieces,
+                ),
                 IconButton(
                   icon: const Icon(Icons.fact_check_outlined),
                   tooltip: 'Escaneos pendientes',
                   onPressed: _openPendingScans,
                 ),
+              ],
               IconButton(
                 icon: const Icon(Icons.refresh),
                 tooltip: 'Actualizar',
@@ -140,7 +189,13 @@ class _InventoryPageState extends State<InventoryPage> {
               ),
             ],
           ),
-          body: _buildBody(context),
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeading('Mi inventario', subtitle: _totals()),
+              Expanded(child: _buildBody(context)),
+            ],
+          ),
           floatingActionButton: _controller.isSignedIn
               ? FloatingActionButton.extended(
                   onPressed: _openAdjust,
@@ -151,6 +206,22 @@ class _InventoryPageState extends State<InventoryPage> {
         );
       },
     );
+  }
+
+  /// Small totals under the title, once a list is loaded.
+  String? _totals() {
+    if (_controller.status != InventoryStatus.ready ||
+        _controller.items.isEmpty) {
+      return null;
+    }
+    final items = _controller.items;
+    // Rows at 0 are listed (their history stays reachable) but are not
+    // counted as part types in stock.
+    final inStock = items.where((item) => item.quantity > 0).length;
+    final outOfStock = items.length - inStock;
+    final totalUnits = items.fold<int>(0, (sum, item) => sum + item.quantity);
+    return '$inStock tipos de pieza · $totalUnits unidades'
+        '${outOfStock == 0 ? '' : ' · $outOfStock sin existencias'}';
   }
 
   Widget _buildBody(BuildContext context) {
@@ -195,26 +266,14 @@ class _InventoryPageState extends State<InventoryPage> {
   }
 
   Widget _buildSignedOutView(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              '¡Para ver tu inventario, debes iniciar sesión!',
-              style: TextStyle(fontSize: 16),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(context, rootNavigator: true).pushNamed('/login');
-              },
-              child: const Text('Iniciar sesión'),
-            ),
-          ],
-        ),
+    return StateMessage(
+      icon: Icons.lock_outline,
+      message: '¡Para ver tu inventario, debes iniciar sesión!',
+      action: ElevatedButton(
+        onPressed: () {
+          Navigator.of(context, rootNavigator: true).pushNamed('/login');
+        },
+        child: const Text('Iniciar sesión'),
       ),
     );
   }
@@ -230,76 +289,29 @@ class _InventoryPageState extends State<InventoryPage> {
     required String message,
     Widget? action,
   }) {
-    return LayoutBuilder(
-      builder: (context, constraints) => ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 48, color: Colors.grey),
-                    const SizedBox(height: 16),
-                    Text(
-                      message,
-                      style: const TextStyle(fontSize: 16),
-                      textAlign: TextAlign.center,
-                    ),
-                    if (action != null) ...[
-                      const SizedBox(height: 16),
-                      action,
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    return StateMessage(icon: icon, message: message, action: action);
   }
 
   Widget _buildItemList(BuildContext context) {
     final items = _controller.items;
-    // Rows at 0 are listed (their history stays reachable) but are not
-    // counted as part types in stock.
-    final inStock = items.where((item) => item.quantity > 0).length;
-    final outOfStock = items.length - inStock;
-    final totalUnits = items.fold<int>(0, (sum, item) => sum + item.quantity);
-
     return ListView.separated(
       physics: const AlwaysScrollableScrollPhysics(),
       // Room for the "Ajustar" button over the last row.
       padding: const EdgeInsets.only(bottom: 88),
       itemCount: items.length + 1,
-      separatorBuilder: (context, index) => const Divider(height: 1),
+      separatorBuilder: (context, index) => index == 0
+          ? const SizedBox.shrink()
+          : const Divider(indent: GraphiteSpacing.page + 60),
       itemBuilder: (context, index) {
         if (index == 0) {
+          if (!_controller.refreshFailed) return const SizedBox.shrink();
           return Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$inStock tipos de pieza · $totalUnits unidades'
-                  '${outOfStock == 0 ? '' : ' · $outOfStock sin existencias'}',
-                  style: const TextStyle(color: Colors.grey),
-                ),
-                if (_controller.refreshFailed)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8.0),
-                    child: Text(
-                      'No se pudo actualizar. Desliza hacia abajo para '
-                      'reintentar.',
-                      style:
-                          TextStyle(color: Theme.of(context).colorScheme.error),
-                    ),
-                  ),
-              ],
+            padding: const EdgeInsets.fromLTRB(GraphiteSpacing.page, 0,
+                GraphiteSpacing.page, GraphiteSpacing.s),
+            child: Text(
+              'No se pudo actualizar. Desliza hacia abajo para '
+              'reintentar.',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           );
         }
@@ -310,23 +322,14 @@ class _InventoryPageState extends State<InventoryPage> {
 
   Widget _buildItemTile(BuildContext context, InventoryItem item) {
     final imageBuilder = widget.partImageBuilder ?? catalogPartImage;
-    return ListTile(
-      leading: SizedBox(
-        width: 48,
-        height: 48,
-        child: imageBuilder(context, item.imagePath),
-      ),
-      title: Text(item.name ?? 'Nombre no disponible'),
-      subtitle: Text('Pieza ${item.partNumber}'),
-      trailing: item.quantity > 0
-          ? Text(
-              '×${item.quantity}',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            )
-          : const Text(
-              'Sin existencias',
-              style: TextStyle(color: Colors.grey),
-            ),
+    return InventoryRow(
+      key: ValueKey('inventory-${item.partNumber}'),
+      name: item.name == null
+          ? 'Nombre no disponible'
+          : partDisplayName(item.name, item.partNumber),
+      partNumber: item.partNumber,
+      image: imageBuilder(context, item.imagePath),
+      quantity: item.quantity,
       onTap: () => _openDetail(item),
     );
   }

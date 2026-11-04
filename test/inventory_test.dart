@@ -119,17 +119,17 @@ void main() {
       await tester.pump();
 
       expect(find.text('3 tipos de pieza · 16 unidades'), findsOneWidget);
-      expect(find.text('Brick 2 x 4'), findsOneWidget);
-      expect(find.text('Pieza 3001'), findsOneWidget);
+      expect(find.text('Brick 2 × 4'), findsOneWidget);
+      expect(find.text('Ref. 3001'), findsOneWidget);
       expect(find.text('×12'), findsOneWidget);
-      expect(find.text('Brick 2 x 2'), findsOneWidget);
+      expect(find.text('Brick 2 × 2'), findsOneWidget);
       expect(find.text('×3'), findsOneWidget);
       expect(find.text('Nombre no disponible'), findsOneWidget);
-      expect(find.text('Pieza 3004'), findsOneWidget);
+      expect(find.text('Ref. 3004'), findsOneWidget);
 
-      final first = tester.getTopLeft(find.text('Pieza 3001')).dy;
-      final second = tester.getTopLeft(find.text('Pieza 3003')).dy;
-      final third = tester.getTopLeft(find.text('Pieza 3004')).dy;
+      final first = tester.getTopLeft(find.text('Ref. 3001')).dy;
+      final second = tester.getTopLeft(find.text('Ref. 3003')).dy;
+      final third = tester.getTopLeft(find.text('Ref. 3004')).dy;
       expect(first, lessThan(second));
       expect(second, lessThan(third));
     });
@@ -187,15 +187,15 @@ void main() {
       repository.pending.single.complete([brick2x4]);
       await tester.pump();
 
-      await tester.fling(find.text('Brick 2 x 4'), const Offset(0, 400), 1000);
+      await tester.fling(find.text('Brick 2 × 4'), const Offset(0, 400), 1000);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(repository.calls, ['u1', 'u1']);
 
       repository.pending.last.complete([brick2x2]);
       await tester.pumpAndSettle();
-      expect(find.text('Brick 2 x 4'), findsNothing);
-      expect(find.text('Brick 2 x 2'), findsOneWidget);
+      expect(find.text('Brick 2 × 4'), findsNothing);
+      expect(find.text('Brick 2 × 2'), findsOneWidget);
     });
 
     testWidgets('clears the inventory on sign-out and on account switch',
@@ -205,11 +205,11 @@ void main() {
       await tester.pumpWidget(buildPage(repository, auth));
       repository.pending.single.complete([brick2x4]);
       await tester.pump();
-      expect(find.text('Brick 2 x 4'), findsOneWidget);
+      expect(find.text('Brick 2 × 4'), findsOneWidget);
 
       auth.emit(null);
       await tester.pump();
-      expect(find.text('Brick 2 x 4'), findsNothing);
+      expect(find.text('Brick 2 × 4'), findsNothing);
       expect(
         find.text('¡Para ver tu inventario, debes iniciar sesión!'),
         findsOneWidget,
@@ -222,8 +222,8 @@ void main() {
 
       repository.pending.last.complete([brick2x2]);
       await tester.pump();
-      expect(find.text('Brick 2 x 2'), findsOneWidget);
-      expect(find.text('Brick 2 x 4'), findsNothing);
+      expect(find.text('Brick 2 × 2'), findsOneWidget);
+      expect(find.text('Brick 2 × 4'), findsNothing);
     });
 
     testWidgets('drops a late response for the previous account',
@@ -242,8 +242,8 @@ void main() {
       repository.pending[0].complete([brick2x4]);
       await tester.pump();
 
-      expect(find.text('Brick 2 x 2'), findsOneWidget);
-      expect(find.text('Brick 2 x 4'), findsNothing);
+      expect(find.text('Brick 2 × 2'), findsOneWidget);
+      expect(find.text('Brick 2 × 4'), findsNothing);
     });
   });
 

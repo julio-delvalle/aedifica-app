@@ -74,7 +74,6 @@ class _PartDetailPageState extends State<PartDetailPage> {
           child: Scaffold(
             appBar: AppBar(
               title: Text('Pieza ${_controller.partNumber}'),
-              backgroundColor: Theme.of(context).colorScheme.inversePrimary,
               actions: [
                 IconButton(
                   icon: const Icon(Icons.refresh),
@@ -184,11 +183,11 @@ class _PartDetailPageState extends State<PartDetailPage> {
         Text('Historial', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 4),
         if (movements.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
               'Sin movimientos registrados para esta pieza.',
-              style: TextStyle(color: Colors.grey),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           )
         else ...[
@@ -221,9 +220,9 @@ class _PartDetailPageState extends State<PartDetailPage> {
       return Column(
         children: [
           if (_controller.loadMoreFailed)
-            const Text(
+            Text(
               'No se pudieron cargar más movimientos.',
-              style: TextStyle(color: Colors.grey),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           TextButton(
             onPressed: _controller.isBusy ? null : _controller.loadMore,
@@ -232,12 +231,12 @@ class _PartDetailPageState extends State<PartDetailPage> {
         ],
       );
     }
-    return const Padding(
-      padding: EdgeInsets.all(12),
+    return Padding(
+      padding: const EdgeInsets.all(12),
       child: Text(
         'No hay más movimientos.',
         textAlign: TextAlign.center,
-        style: TextStyle(color: Colors.grey),
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     );
   }
@@ -256,12 +255,12 @@ class _PartDetailPageState extends State<PartDetailPage> {
         ],
       );
     }
-    const explanation = Padding(
-      padding: EdgeInsets.only(top: 4),
+    final explanation = Padding(
+      padding: const EdgeInsets.only(top: 4),
       child: Text(
         'Puedes deshacer incorporaciones positivas. Las salidas de '
         'inventario se corrigen desde Ajustar cantidad.',
-        style: TextStyle(color: Colors.grey),
+        style: Theme.of(context).textTheme.bodySmall,
       ),
     );
 
@@ -281,12 +280,12 @@ class _PartDetailPageState extends State<PartDetailPage> {
                 '${sourceLabel(pending.source)} · '
                 '${formatMovementDate(pending.createdAt)}',
               ),
-              const Padding(
-                padding: EdgeInsets.only(top: 4),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   'Comprueba el estado o reintenta esta misma incorporación '
                   'antes de deshacer otra.',
-                  style: TextStyle(color: Colors.grey),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             ],
@@ -299,12 +298,12 @@ class _PartDetailPageState extends State<PartDetailPage> {
     // here even when its row is not in the loaded history pages.
     final latest = _controller.latestAddition;
     if (latest == null) {
-      return const Column(
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'No hay incorporaciones que se puedan deshacer.',
-            style: TextStyle(color: Colors.grey),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
           explanation,
         ],
@@ -329,7 +328,7 @@ class _PartDetailPageState extends State<PartDetailPage> {
                 child: Text(
                   'Ahora tienes $quantity: puede que no alcance para '
                   'deshacerla completa. El servidor lo confirmará.',
-                  style: const TextStyle(color: Colors.grey),
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             Align(

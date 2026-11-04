@@ -102,7 +102,6 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
           child: Scaffold(
             appBar: AppBar(
               title: const Text('Revisar escaneo'),
-              backgroundColor: Theme.of(context).colorScheme.inversePrimary,
             ),
             body: _buildBody(context),
           ),
@@ -298,10 +297,10 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
             sizeResolver: widget.imageSizeResolver,
           )
         else
-          const Text(
+          Text(
             'La foto de este escaneo no está disponible en este dispositivo; '
             'puedes revisar la lista igualmente.',
-            style: TextStyle(color: Colors.grey),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         const SizedBox(height: 16),
         Text(
@@ -517,7 +516,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
                       'piezas.'
                   : 'Revisa las $pending detecciones pendientes para poder '
                       'agregar las piezas.',
-              style: const TextStyle(color: Colors.grey),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
       ],
@@ -584,9 +583,9 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
                 ),
               ],
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 'Después de confirmar, este escaneo ya no se podrá modificar.',
-                style: TextStyle(color: Colors.grey),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),

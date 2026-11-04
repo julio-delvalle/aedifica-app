@@ -1,200 +1,197 @@
+import 'dart:async';
+
+import 'package:camera_test_app/config/appearance_controller.dart';
+import 'package:camera_test_app/data/auth_user_source.dart';
 import 'package:camera_test_app/ui/bottom_navbar.dart';
-import 'package:camera_test_app/ui/inventory/inventory_page.dart';
+import 'package:camera_test_app/ui/theme/graphite_theme.dart';
+import 'package:camera_test_app/ui/widgets/graphite_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class ProfilePage extends StatelessWidget {
-  const ProfilePage({super.key});
+/// «Perfil»: the account, its session and the app's appearance. The
+/// appearance does not depend on the session.
+class ProfilePage extends StatefulWidget {
+  const ProfilePage({
+    super.key,
+    this.authUserSource,
+    this.emailOf,
+    this.signOut,
+  });
+
+  /// Injected in tests; default to the Supabase session.
+  final AuthUserSource? authUserSource;
+  final String? Function()? emailOf;
+  final Future<void> Function()? signOut;
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  late final AuthUserSource _auth;
+  StreamSubscription<String?>? _subscription;
+  bool _signingOut = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _auth = widget.authUserSource ?? AuthUserSource();
+    _subscription = _auth.userIdChanges.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  String? _email() => widget.emailOf != null
+      ? widget.emailOf!()
+      : Supabase.instance.client.auth.currentUser?.email;
+
+  Future<void> _signOut() async {
+    setState(() => _signingOut = true);
+    try {
+      await (widget.signOut ?? Supabase.instance.client.auth.signOut)();
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+        MaterialPageRoute(
+          builder: (context) => PersistentBottomBarScaffold(),
+        ),
+        (route) => false,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _signingOut = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo cerrar la sesión.')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final supabase = Supabase.instance.client;
-    final user = supabase.auth.currentUser;
-
+    final signedIn = _auth.currentUserId != null;
+    final textTheme = Theme.of(context).textTheme;
+    final g = GraphiteColors.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Perfil'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        automaticallyImplyLeading:
-            user == null, // Show back button only if user is not logged in
-      ),
-      body: user == null
-          ? _buildLoggedOutView(context)
-          : _buildProfileView(context, user),
-    );
-  }
-
-  Widget _buildLoggedOutView(BuildContext context) {
-    return Center(
-      child: ElevatedButton(
-        onPressed: () {
-          // Use the root navigator to ensure the correct Navigator is used
-          Navigator.of(context, rootNavigator: true).pushNamed('/login');
-        },
-        child: const Text('Iniciar sesión'),
-      ),
-    );
-  }
-
-  Widget _buildProfileView(BuildContext context, User user) {
-    return Column(
-      children: [
-        const SizedBox(height: 64),
-        Center(
-          child: Stack(
-            children: [
-              const CircleAvatar(
-                radius: 50,
-                child: Icon(Icons.person, size: 50),
-              ),
-              Positioned(
-                bottom: 0,
-                right: 0,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).primaryColor,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const IconButton(
-                    icon: Icon(Icons.add, color: Colors.white),
-                    onPressed: null, // Add your image picker logic here
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          user.email ?? 'Usuario',
-          style: const TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        const Text(
-          'Toca para editar',
-          style: TextStyle(
-            color: Colors.grey,
-          ),
-        ),
-        const SizedBox(height: 32),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0),
-          child: Column(
-            children: [
-              InkWell(
-                onTap: () {
-                  // Pushed on this tab's navigator so the bottom bar stays.
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (context) => const InventoryPage(),
-                    ),
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 16.0),
-                  decoration: const BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: Colors.grey, width: 0.5),
-                    ),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.inventory_2),
-                      SizedBox(width: 16),
-                      Text(
-                        'Mi inventario',
-                        style: TextStyle(fontSize: 16),
+      appBar: const BrandAppBar(),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: GraphiteSpacing.xxl),
+        children: [
+          const PageHeading('Perfil'),
+          const SectionTitle('Cuenta'),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: GraphiteSpacing.page, vertical: GraphiteSpacing.s),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(GraphiteSpacing.l),
+                child: signedIn
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 24,
+                                backgroundColor: g.selection,
+                                foregroundColor: g.textPrimary,
+                                child: const Icon(Icons.person),
+                              ),
+                              const SizedBox(width: GraphiteSpacing.m),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Sesión iniciada',
+                                        style: textTheme.bodySmall),
+                                    Text(
+                                      _email() ?? 'Usuario',
+                                      style: textTheme.titleMedium,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: GraphiteSpacing.l),
+                          OutlinedButton.icon(
+                            onPressed: _signingOut ? null : _signOut,
+                            icon: const Icon(Icons.logout),
+                            label: const Text('Cerrar sesión'),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('No has iniciado sesión',
+                              style: textTheme.titleMedium),
+                          const SizedBox(height: GraphiteSpacing.xs),
+                          Text(
+                            'Inicia sesión para usar tu inventario y tus '
+                            'guardados. El catálogo y el escaneo rápido no la '
+                            'necesitan.',
+                            style: textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: GraphiteSpacing.l),
+                          FilledButton(
+                            onPressed: () {
+                              // The root navigator, above the tabs.
+                              Navigator.of(context, rootNavigator: true)
+                                  .pushNamed('/login');
+                            },
+                            child: const Text('Iniciar sesión'),
+                          ),
+                        ],
                       ),
-                      Spacer(),
-                      Icon(Icons.chevron_right),
-                    ],
-                  ),
-                ),
-              ),
-              InkWell(
-                onTap: () {
-                  // Add your navigation logic here
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 16.0),
-                  decoration: const BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: Colors.grey, width: 0.5),
-                    ),
-                  ),
-                  child: Row(
-                    children: const [
-                      Icon(Icons.person),
-                      SizedBox(width: 16),
-                      Text(
-                        'Detalles de cuenta',
-                        style: TextStyle(fontSize: 16),
-                      ),
-                      Spacer(),
-                      Icon(Icons.chevron_right),
-                    ],
-                  ),
-                ),
-              ),
-              InkWell(
-                onTap: () {
-                  // Add your navigation logic here
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 16.0),
-                  decoration: const BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: Colors.grey, width: 0.5),
-                    ),
-                  ),
-                  child: Row(
-                    children: const [
-                      Icon(Icons.help_outline),
-                      SizedBox(width: 16),
-                      Text(
-                        'Ayuda',
-                        style: TextStyle(fontSize: 16),
-                      ),
-                      Spacer(),
-                      Icon(Icons.chevron_right),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const Spacer(),
-        Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () async {
-                await Supabase.instance.client.auth.signOut();
-                Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-                  MaterialPageRoute(
-                    builder: (context) => PersistentBottomBarScaffold(),
-                  ),
-                  (route) => false,
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: const Text(
-                'Cerrar sesión',
-                style: TextStyle(fontSize: 16),
               ),
             ),
           ),
+          const SectionTitle('Apariencia'),
+          const Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: GraphiteSpacing.page, vertical: GraphiteSpacing.s),
+            child: AppearanceSelector(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Sistema / Claro / Oscuro, applied at once and kept between launches.
+class AppearanceSelector extends StatelessWidget {
+  const AppearanceSelector({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppearanceScope.maybeOf(context);
+    if (controller == null) return const SizedBox.shrink();
+    return SegmentedButton<ThemeMode>(
+      showSelectedIcon: false,
+      segments: const [
+        ButtonSegment(
+          value: ThemeMode.system,
+          icon: Icon(Icons.brightness_auto_outlined),
+          label: Text('Sistema'),
+        ),
+        ButtonSegment(
+          value: ThemeMode.light,
+          icon: Icon(Icons.light_mode_outlined),
+          label: Text('Claro'),
+        ),
+        ButtonSegment(
+          value: ThemeMode.dark,
+          icon: Icon(Icons.dark_mode_outlined),
+          label: Text('Oscuro'),
         ),
       ],
+      selected: {controller.value},
+      onSelectionChanged: (selection) => controller.select(selection.first),
     );
   }
 }

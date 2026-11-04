@@ -16,7 +16,9 @@ import 'package:camera_test_app/ui/inventory/build_compatibility_controller.dart
 import 'package:camera_test_app/ui/inventory/build_compatibility_page.dart';
 import 'package:camera_test_app/ui/bottom_navbar.dart';
 import 'package:camera_test_app/ui/inventory/inventory_page.dart';
-import 'package:camera_test_app/ui/search/search_main_page.dart';
+import 'package:camera_test_app/data/build_theme_repository.dart';
+import 'package:camera_test_app/ui/build/build_page.dart';
+import 'package:camera_test_app/ui/theme/graphite_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +33,9 @@ const userB = 'u2';
 class FakeCatalogRepository implements CatalogRepository {
   final List<Completer<List<CatalogBuild>>> pending = [];
 
+  /// What getBuildById (the model detail) finds: the last catalog answered.
+  List<CatalogBuild> known = const [];
+
   @override
   Future<List<CatalogBuild>> listBuilds() {
     final completer = Completer<List<CatalogBuild>>();
@@ -39,8 +44,19 @@ class FakeCatalogRepository implements CatalogRepository {
   }
 
   @override
-  Future<CatalogBuild?> getBuildById(String id) =>
-      throw UnimplementedError('not used by this screen');
+  Future<CatalogBuild?> getBuildById(String id) async =>
+      known.where((b) => b.id == id).firstOrNull;
+}
+
+class FakeThemeRepository implements BuildThemeRepository {
+  FakeThemeRepository(this.themes);
+  final List<BuildTheme> themes;
+
+  @override
+  bool get isProvisional => true;
+
+  @override
+  Future<List<BuildTheme>> listThemes() async => themes;
 }
 
 CatalogPartRequirement part(
@@ -145,8 +161,10 @@ CatalogBuild ratio(String id, int covered, int required) =>
 Map<String, int> ratioStock(Map<String, (int, int)> builds) =>
     {for (final e in builds.entries) 'A${e.key}': e.value.$1};
 
+/// A part row of the open model detail ([buildId] names the build only for
+/// readability: one detail is open at a time).
 Finder partRow(String buildId, String partNumber) =>
-    find.byKey(ValueKey('part-$buildId-$partNumber'));
+    find.byKey(ValueKey('required-$partNumber'));
 
 Finder inRow(Finder row, Finder matching) =>
     find.descendant(of: row, matching: matching);
@@ -158,8 +176,29 @@ Future<void> answer(
   List<CatalogBuild>? builds,
   List<InventoryItem>? items,
 }) async {
+  catalogRepository.known = builds ?? catalog;
   catalogRepository.pending.last.complete(builds ?? catalog);
   inventory.pending.last.complete(items ?? balances);
+  await tester.pumpAndSettle();
+}
+
+/// Taps a build of the list: its single detail opens and reads the
+/// balances again, answered with [items].
+Future<void> openDetail(
+  WidgetTester tester,
+  FakeInventoryRepository inventory,
+  String name, {
+  List<InventoryItem>? items,
+}) async {
+  await tester.tap(find.text(name));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+  inventory.pending.last.complete(items ?? balances);
+  await tester.pumpAndSettle();
+}
+
+Future<void> closeDetail(WidgetTester tester) async {
+  await tester.pageBack();
   await tester.pumpAndSettle();
 }
 
@@ -362,14 +401,14 @@ void main() {
           find.textContaining('no se reserva ninguna pieza'), findsOneWidget);
       expect(find.text('Tu inventario está vacío.'), findsNothing);
 
-      expect(find.text('100% · 6/6 piezas · Construible'), findsOneWidget);
-      expect(find.text('62% · 5/8 piezas · Incompleta'), findsOneWidget);
-      expect(find.text('0% · 0/5 piezas · Incompleta'), findsOneWidget);
-      expect(find.text('99% · 999/1000 piezas · Incompleta'), findsOneWidget);
+      expect(find.text('100% · 6 de 6 piezas'), findsOneWidget);
+      expect(find.text('62% · 5 de 8 piezas'), findsOneWidget);
+      expect(find.text('0% · 0 de 5 piezas'), findsOneWidget);
+      expect(find.text('99% · 999 de 1000 piezas'), findsOneWidget);
 
       // Legacy builds without a BOM: no percentage, never buildable.
       final legacy = tileText(tester, legacy6.id);
-      expect(legacy, contains('Sin información de piezas para evaluarla.'));
+      expect(legacy, contains('Sin información de piezas'));
       expect(legacy, isNot(contains('%')));
       expect(legacy, isNot(contains('Construible')));
       expect(find.textContaining('No faltan piezas'), findsNothing);
@@ -402,12 +441,12 @@ void main() {
         held('A', 9999)
       ]);
 
-      expect(find.text('99% · 9999/10000 piezas · Incompleta'), findsOneWidget);
+      expect(find.text('99% · 9999 de 10000 piezas'), findsOneWidget);
       expect(find.textContaining('100%'), findsNothing);
       expect(find.textContaining('Construible'), findsNothing);
     });
 
-    testWidgets('expands the parts: one row per part, grouped quantities',
+    testWidgets('the detail lists every part once, grouped, with stock',
         (tester) async {
       final catalogRepository = FakeCatalogRepository();
       final inventory = FakeInventoryRepository();
@@ -416,41 +455,41 @@ void main() {
           inventory: inventory,
           auth: FakeAuthUserSource(userA));
       await answer(tester, catalogRepository, inventory);
+      // The list never expands parts inside the page.
       expect(partRow('b-puente', '3001'), findsNothing);
+      expect(find.text('Faltan 3 piezas de 2 tipos'), findsOneWidget);
 
-      await tester.tap(find.text('Puente'));
-      await tester.pumpAndSettle();
+      await openDetail(tester, inventory, 'Puente');
 
-      // 3001 is listed twice in the BOM (3 + 4) with 5 held: one row, 5/7.
+      expect(find.text('Con tu inventario'), findsOneWidget);
+      expect(find.text('62% · 5 de 8 piezas'), findsOneWidget);
+      // 3001 is listed twice in the BOM (3 + 4) with 5 held: one row.
       final brick = partRow('b-puente', '3001');
       expect(brick, findsOneWidget);
-      expect(inRow(brick, find.text('Brick 2 x 4')), findsOneWidget);
-      expect(inRow(brick, find.text('Pieza 3001 · 5/7 cubiertas')),
-          findsOneWidget);
+      expect(inRow(brick, find.text('Brick 2 × 4')), findsOneWidget);
+      expect(inRow(brick, find.text('Ref. 3001')), findsOneWidget);
+      expect(inRow(brick, find.text('Necesita 7')), findsOneWidget);
+      expect(inRow(brick, find.text('Tienes 5')), findsOneWidget);
       expect(inRow(brick, find.text('Faltan 2')), findsOneWidget);
-      // Partly covered: still missing, never marked available.
-      expect(inRow(brick, find.text('Disponible')), findsNothing);
+      // Partly covered: still missing, never marked complete.
+      expect(inRow(brick, find.text('Completa')), findsNothing);
       expect(inRow(brick, find.byIcon(Icons.check_circle)), findsNothing);
       expect(imagePaths, contains('parts/3001.png'));
 
-      // No name in the catalog: a clear fallback, the image path is null.
+      // No name in the catalog: a readable fallback, the image path null.
       final unnamed = partRow('b-puente', '3004');
-      expect(inRow(unnamed, find.text('Nombre no disponible')), findsOneWidget);
-      expect(inRow(unnamed, find.text('Pieza 3004 · 0/1 cubiertas')),
-          findsOneWidget);
+      expect(inRow(unnamed, find.text('Pieza 3004')), findsOneWidget);
+      expect(inRow(unnamed, find.text('Tienes 0')), findsOneWidget);
       expect(inRow(unnamed, find.text('Faltan 1')), findsOneWidget);
       expect(imagePaths, contains(null));
 
-      expect(find.text('Faltan 1000'), findsNothing,
-          reason: 'other builds stay collapsed');
-
-      await tester.tap(find.text('Casi completa'));
-      await tester.pumpAndSettle();
+      await closeDetail(tester);
+      await openDetail(tester, inventory, 'Casi completa');
       expect(inRow(partRow('b-casi', '3020'), find.text('Faltan 1')),
           findsOneWidget);
     });
 
-    testWidgets('a 100% build expands with every part available',
+    testWidgets('a 100% build lists every part complete, with real stock',
         (tester) async {
       final catalogRepository = FakeCatalogRepository();
       final inventory = FakeInventoryRepository();
@@ -460,22 +499,22 @@ void main() {
           auth: FakeAuthUserSource(userA));
       await answer(tester, catalogRepository, inventory);
 
-      await tester.tap(find.text('Torre'));
-      await tester.pumpAndSettle();
+      await openDetail(tester, inventory, 'Torre');
 
-      // 3001: 5 held, 2 needed — the row shows what this build uses.
-      for (final (partNumber, quantity) in [('3001', 2), ('3003', 4)]) {
+      // 3001: 5 held, 2 needed — the stock is shown as it is.
+      for (final (partNumber, needed, heldUnits) in [
+        ('3001', 2, 5),
+        ('3003', 4, 4)
+      ]) {
         final row = partRow('b-torre', partNumber);
         expect(row, findsOneWidget);
-        expect(inRow(row, find.text('Disponible')), findsOneWidget);
+        expect(inRow(row, find.text('Completa')), findsOneWidget);
         expect(inRow(row, find.byIcon(Icons.check_circle)), findsOneWidget);
-        expect(
-            inRow(row,
-                find.text('Pieza $partNumber · $quantity/$quantity cubiertas')),
-            findsOneWidget);
+        expect(inRow(row, find.text('Necesita $needed')), findsOneWidget);
+        expect(inRow(row, find.text('Tienes $heldUnits')), findsOneWidget);
       }
+      expect(find.text('100% · 6 de 6 piezas'), findsOneWidget);
       expect(find.textContaining('Faltan'), findsNothing);
-      expect(find.text('Faltan 0'), findsNothing);
     });
 
     testWidgets('missing parts come before available ones, each in BOM order',
@@ -486,35 +525,34 @@ void main() {
           catalogRepository: catalogRepository,
           inventory: inventory,
           auth: FakeAuthUserSource(userA));
-      await answer(tester, catalogRepository, inventory, builds: [
-        build('b-mix', 'Mixta', [
-          part('A', 2),
-          part('B', 3),
-          part('C', 1),
-          part('D', 1),
-          part('B', 1),
-        ]),
-      ], items: [
-        held('A', 50),
-        held('B', 1),
-        held('D', 1),
+      final mixta = build('b-mix', 'Mixta', [
+        part('A', 2),
+        part('B', 3),
+        part('C', 1),
+        part('D', 1),
+        part('B', 1),
       ]);
+      final stock = [held('A', 50), held('B', 1), held('D', 1)];
+      await answer(tester, catalogRepository, inventory,
+          builds: [mixta], items: stock);
 
-      await tester.tap(find.text('Mixta'));
-      await tester.pumpAndSettle();
+      await openDetail(tester, inventory, 'Mixta', items: stock);
 
       final order = ['B', 'C', 'A', 'D']
           .map((p) => tester.getTopLeft(partRow('b-mix', p)).dy)
           .toList();
       expect(order, orderedEquals([...order]..sort()));
-      expect(inRow(partRow('b-mix', 'B'), find.text('Pieza B · 1/4 cubiertas')),
+      expect(inRow(partRow('b-mix', 'B'), find.text('Necesita 4')),
           findsOneWidget);
       expect(
           inRow(partRow('b-mix', 'B'), find.text('Faltan 3')), findsOneWidget);
-      // 50 held, 2 needed: "cubiertas" counts this build's need, not stock.
-      expect(inRow(partRow('b-mix', 'A'), find.text('Pieza A · 2/2 cubiertas')),
-          findsOneWidget);
-      expect(find.text('Disponible'), findsNWidgets(2));
+      // 50 held, 2 needed: the coverage counts this build's need, the row
+      // shows the real stock.
+      expect(
+          inRow(partRow('b-mix', 'A'), find.text('Tienes 50')), findsOneWidget);
+      expect(find.text('Completa'), findsNWidgets(2));
+      // A 2 + B 1 + C 0 + D 1 of 2 + 4 + 1 + 1.
+      expect(find.text('50% · 4 de 8 piezas'), findsOneWidget);
     });
 
     testWidgets('every build shows its cover, BOM or not', (tester) async {
@@ -591,15 +629,27 @@ void main() {
       ]);
       inventory.pending.single.complete([held('W', 1)]);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Horizontal'));
-      await tester.tap(find.text('Vertical'));
-      await tester.pumpAndSettle();
-      await tester.runAsync(() async {
-        for (final element in find.byType(Image).evaluate()) {
-          await precacheImage((element.widget as Image).image, element);
-        }
-      });
-      await tester.pumpAndSettle();
+      catalogRepository.known = [
+        build('b-wide', 'Horizontal', [part('W', 1, imagePath: 'wide')],
+            cover: 'wide'),
+        build(
+            'b-tall',
+            'Vertical',
+            [
+              part('T', 1, imagePath: 'tall'),
+              part('S', 1, imagePath: 'small-wide')
+            ],
+            cover: 'tall'),
+      ];
+
+      Future<void> decodeAll() async {
+        await tester.runAsync(() async {
+          for (final element in find.byType(Image).evaluate()) {
+            await precacheImage((element.widget as Image).image, element);
+          }
+        });
+        await tester.pumpAndSettle();
+      }
 
       void expectWhole(Finder scope, double box, double aspect) {
         final raw = find.descendant(of: scope, matching: find.byType(RawImage));
@@ -627,12 +677,20 @@ void main() {
         expect(placed.center.dy, closeTo(box / 2, 1e-9));
       }
 
+      await decodeAll();
       expectWhole(find.byKey(const ValueKey('build-b-wide')), 56, 3);
       expectWhole(find.byKey(const ValueKey('build-b-tall')), 56, 1 / 3);
-      expectWhole(partRow('b-wide', 'W'), 40, 3);
-      expectWhole(partRow('b-tall', 'T'), 40, 1 / 3);
+
+      // In the detail, each part sits in a 56 dp tile (44 dp image box).
+      await openDetail(tester, inventory, 'Horizontal', items: [held('W', 1)]);
+      await decodeAll();
+      expectWhole(partRow('b-wide', 'W'), 44, 3);
+      await closeDetail(tester);
+      await openDetail(tester, inventory, 'Vertical', items: [held('W', 1)]);
+      await decodeAll();
+      expectWhole(partRow('b-tall', 'T'), 44, 1 / 3);
       // Smaller than its box: scaled up by its longest side, not left tiny.
-      expectWhole(partRow('b-tall', 'S'), 40, 2);
+      expectWhole(partRow('b-tall', 'S'), 44, 2);
       expect(tester.takeException(), isNull);
     });
 
@@ -674,7 +732,7 @@ void main() {
       expect(find.byIcon(Icons.view_in_ar_outlined), findsNWidgets(2));
     });
 
-    testWidgets('fits a phone width with long names and expanded parts',
+    testWidgets('fits a phone width with long names, list and detail',
         (tester) async {
       final catalogRepository = FakeCatalogRepository();
       final inventory = FakeInventoryRepository();
@@ -697,15 +755,15 @@ void main() {
         held('3003', 4),
       ]);
 
-      await tester.tap(find.text(longName).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('$longName II'));
-      await tester.pumpAndSettle();
-
+      final stock = [held('3001', 99999), held('3003', 4)];
+      await openDetail(tester, inventory, longName, items: stock);
       expect(tester.takeException(), isNull);
       expect(inRow(partRow('b-long', '3001'), find.text('Faltan 23457')),
           findsOneWidget);
-      expect(inRow(partRow('b-long-ok', '3003'), find.text('Disponible')),
+      await closeDetail(tester);
+      await openDetail(tester, inventory, '$longName II', items: stock);
+      expect(tester.takeException(), isNull);
+      expect(inRow(partRow('b-long-ok', '3003'), find.text('Completa')),
           findsOneWidget);
     });
 
@@ -724,7 +782,7 @@ void main() {
       expect(find.text('Parciales (2)'), findsNothing);
       expect(find.text('Sin cobertura (4)'), findsOneWidget);
       expect(find.text('Sin información de piezas (1)'), findsOneWidget);
-      expect(find.text('0% · 0/6 piezas · Incompleta'), findsOneWidget);
+      expect(find.text('0% · 0 de 6 piezas'), findsOneWidget);
     });
 
     testWidgets('an empty catalog is its own state', (tester) async {
@@ -810,7 +868,7 @@ void main() {
       ]);
 
       expect(find.text('Construibles (4)'), findsOneWidget);
-      expect(find.text('100% · 8/8 piezas · Construible'), findsOneWidget);
+      expect(find.text('100% · 8 de 8 piezas'), findsOneWidget);
       expect(find.text('Parciales (2)'), findsNothing);
     });
 
@@ -1128,16 +1186,17 @@ void main() {
     });
   });
 
-  group('«Descubrir» entry point', () {
+  group('«Construir»', () {
     late GlobalKey<NavigatorState> rootKey;
     late GlobalKey<NavigatorState> tabKey;
 
-    /// SearchMainPage inside its own tab navigator, as the bottom bar does.
-    Future<void> pumpDiscover(
+    /// BuildPage inside its own tab navigator, as the bottom bar does.
+    Future<void> pumpBuild(
       WidgetTester tester, {
       required FakeCatalogRepository catalogRepository,
       required FakeInventoryRepository inventory,
       required FakeAuthUserSource auth,
+      List<BuildTheme> themes = const [],
     }) async {
       tester.view.physicalSize = const Size(900, 3200);
       tester.view.devicePixelRatio = 1;
@@ -1146,14 +1205,16 @@ void main() {
       tabKey = GlobalKey<NavigatorState>();
       await tester.pumpWidget(MaterialApp(
         navigatorKey: rootKey,
+        theme: buildGraphiteTheme(Brightness.light),
         home: Navigator(
           key: tabKey,
           onGenerateInitialRoutes: (navigator, initialRoute) => [
             MaterialPageRoute<void>(
-              builder: (context) => SearchMainPage(
+              builder: (context) => BuildPage(
                 catalogRepository: catalogRepository,
                 inventoryRepository: inventory,
                 authUserSource: auth,
+                themeRepository: FakeThemeRepository(themes),
                 partImageBuilder: partImage,
                 coverImageBuilder: coverImage,
               ),
@@ -1161,101 +1222,48 @@ void main() {
           ],
         ),
       ));
-      // The search page's own catalog read (recommendations).
-      catalogRepository.pending.single.complete(const []);
+      // Explorar's own catalog read.
+      catalogRepository.known = catalog;
+      catalogRepository.pending.single.complete(catalog);
       await tester.pumpAndSettle();
     }
 
-    const cardTitle = 'Buscar construcciones disponibles';
-
-    test('the bottom bar tab is labelled «Descubrir»', () {
+    test('the bottom bar reads Inicio · Construir · Inventario · Perfil', () {
       final titles = [
         for (final item in PersistentBottomBarScaffold().items) item.title
       ];
-      expect(titles, ['Inicio', 'Mis modelos', 'Descubrir', 'Perfil']);
+      expect(titles, ['Inicio', 'Construir', 'Inventario', 'Perfil']);
     });
 
-    testWidgets('the card stands out in the app primary colour, readable',
-        (tester) async {
-      tester.view.physicalSize = const Size(900, 3200);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final catalogRepository = FakeCatalogRepository();
-      // The theme lib/main.dart gives the app.
-      final theme = ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.orangeAccent));
-      await tester.pumpWidget(MaterialApp(
-        theme: theme,
-        home: SearchMainPage(
-          catalogRepository: catalogRepository,
-          inventoryRepository: FakeInventoryRepository(),
-          authUserSource: FakeAuthUserSource(null),
-        ),
-      ));
-      catalogRepository.pending.single.complete(const []);
-      await tester.pumpAndSettle();
-
-      final scheme = theme.colorScheme;
-      final card = find.byKey(const ValueKey('compatibility-card'));
-      expect(tester.widget<Card>(card).color, scheme.primary);
-      final tile = tester.widget<ListTile>(
-          find.descendant(of: card, matching: find.byType(ListTile)));
-      expect(tile.textColor, scheme.onPrimary);
-      expect(tile.iconColor, scheme.onPrimary);
-      // The rendered text really uses that colour.
-      final title = tester.widget<RichText>(
-          find.descendant(of: card, matching: find.byType(RichText)).first);
-      expect(title.text.style?.color, scheme.onPrimary);
-
-      double contrast(Color a, Color b) {
-        final la = a.computeLuminance() + 0.05;
-        final lb = b.computeLuminance() + 0.05;
-        return la > lb ? la / lb : lb / la;
-      }
-
-      // WCAG AA for normal text.
-      expect(contrast(scheme.primary, scheme.onPrimary),
-          greaterThanOrEqualTo(4.5));
-      // Position kept: still right above «Recomendaciones».
-      expect(tester.getTopLeft(card).dy,
-          lessThan(tester.getTopLeft(find.text('Recomendaciones')).dy));
-    });
-
-    testWidgets('titled «Descubrir», the card sits above «Recomendaciones»',
+    testWidgets('Explorar · Con mis piezas · Guardados, in that order',
         (tester) async {
       final inventory = FakeInventoryRepository();
-      await pumpDiscover(tester,
+      await pumpBuild(tester,
           catalogRepository: FakeCatalogRepository(),
           inventory: inventory,
           auth: FakeAuthUserSource(userA));
 
-      expect(find.widgetWithText(AppBar, 'Descubrir'), findsOneWidget);
-      expect(find.widgetWithText(AppBar, 'Buscar'), findsNothing);
-      expect(find.text('Consulta qué puedes construir con tu inventario'),
-          findsOneWidget);
-      expect(tester.getTopLeft(find.text(cardTitle)).dy,
-          lessThan(tester.getTopLeft(find.text('Recomendaciones')).dy));
-      // The search still works on the catalog.
-      expect(find.byType(SearchBar), findsOneWidget);
-      expect(inventory.calls, isEmpty, reason: 'nothing read before the tap');
+      final tabs = ['Explorar', 'Con mis piezas', 'Guardados']
+          .map((t) => tester.getTopLeft(find.widgetWithText(Tab, t)).dx)
+          .toList();
+      expect(tabs, orderedEquals([...tabs]..sort()));
+      expect(find.text('Construir'), findsOneWidget);
+      expect(inventory.calls, isEmpty,
+          reason: 'the inventory is read only for «Con mis piezas»');
     });
 
-    testWidgets('opens compatibility inside the tab navigator', (tester) async {
+    testWidgets('Con mis piezas ranks with the inventory, inside the tab',
+        (tester) async {
       final catalogRepository = FakeCatalogRepository();
       final inventory = FakeInventoryRepository();
-      await pumpDiscover(tester,
+      await pumpBuild(tester,
           catalogRepository: catalogRepository,
           inventory: inventory,
           auth: FakeAuthUserSource(userA));
 
-      await tester.tap(find.text(cardTitle));
+      await tester.tap(find.text('Con mis piezas'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-
-      expect(find.widgetWithText(AppBar, 'Construcciones con mi inventario'),
-          findsOneWidget);
-      expect(tabKey.currentState!.canPop(), isTrue);
-      expect(rootKey.currentState!.canPop(), isFalse);
       // It reads catalog and balances itself.
       expect(inventory.calls, [userA]);
       expect(catalogRepository.pending, hasLength(2));
@@ -1264,28 +1272,83 @@ void main() {
       expect(find.text('Tu inventario está vacío.'), findsOneWidget);
       expect(find.text('Sin cobertura (4)'), findsOneWidget);
 
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'Descubrir'), findsOneWidget);
+      // A build opens its single detail on this tab's navigator.
+      await openDetail(tester, inventory, 'Torre', items: const []);
+      expect(find.text('Con tu inventario'), findsOneWidget);
+      expect(tabKey.currentState!.canPop(), isTrue);
+      expect(rootKey.currentState!.canPop(), isFalse);
     });
 
-    testWidgets('without a session it invites to sign in and reads nothing',
+    testWidgets('without a session Con mis piezas invites to sign in',
         (tester) async {
       final catalogRepository = FakeCatalogRepository();
       final inventory = FakeInventoryRepository();
-      await pumpDiscover(tester,
+      await pumpBuild(tester,
           catalogRepository: catalogRepository,
           inventory: inventory,
           auth: FakeAuthUserSource(null));
 
-      await tester.tap(find.text(cardTitle));
+      await tester.tap(find.text('Con mis piezas'));
       await tester.pumpAndSettle();
 
       expect(find.widgetWithText(ElevatedButton, 'Iniciar sesión'),
           findsOneWidget);
       expect(inventory.calls, isEmpty);
       expect(catalogRepository.pending, hasLength(1),
-          reason: 'only the recommendations read');
+          reason: 'only Explorar read the catalog');
+    });
+
+    testWidgets('Explorar shows only themes with real models and searches',
+        (tester) async {
+      await pumpBuild(tester,
+          catalogRepository: FakeCatalogRepository(),
+          inventory: FakeInventoryRepository(),
+          auth: FakeAuthUserSource(null),
+          themes: [
+            BuildTheme(
+                id: 'naturaleza', name: 'Naturaleza', buildIds: [torre.id]),
+            const BuildTheme(id: 'objetos', name: 'Objetos', buildIds: []),
+          ]);
+
+      expect(find.text('Temáticas'), findsOneWidget);
+      expect(find.text('Naturaleza'), findsOneWidget);
+      expect(find.text('Objetos'), findsNothing, reason: 'no real models');
+      expect(find.text('Todos los modelos'), findsOneWidget);
+      expect(find.text('Puente'), findsOneWidget);
+
+      await tester.enterText(
+          find.byKey(const ValueKey('explore-search')), 'pue');
+      await tester.pumpAndSettle();
+      expect(find.text('Puente'), findsOneWidget);
+      expect(find.text('Torre'), findsNothing);
+      expect(find.text('Temáticas'), findsNothing);
+
+      await tester.enterText(find.byKey(const ValueKey('explore-search')), '');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Naturaleza'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(AppBar, 'Naturaleza'), findsOneWidget);
+      expect(find.text('Torre'), findsOneWidget);
+      expect(find.text('Puente'), findsNothing);
+    });
+
+    test('Grafito keeps text and actions readable in both themes', () {
+      double contrast(Color a, Color b) {
+        final la = a.computeLuminance() + 0.05;
+        final lb = b.computeLuminance() + 0.05;
+        return la > lb ? la / lb : lb / la;
+      }
+
+      for (final g in [GraphiteColors.light, GraphiteColors.dark]) {
+        // WCAG AA for normal text.
+        expect(contrast(g.action, g.onAction), greaterThanOrEqualTo(4.5));
+        expect(
+            contrast(g.background, g.textPrimary), greaterThanOrEqualTo(4.5));
+        expect(
+            contrast(g.background, g.textSecondary), greaterThanOrEqualTo(4.5));
+        expect(contrast(g.surface, g.textSecondary), greaterThanOrEqualTo(4.5));
+        expect(contrast(g.topBar, g.onTopBar), greaterThanOrEqualTo(4.5));
+      }
     });
   });
 
