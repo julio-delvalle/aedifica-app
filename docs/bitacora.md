@@ -2,6 +2,15 @@
 
 Registro compartido consolidado el 17 de noviembre de 2026, America/Guatemala.
 
+## 17/11/2026 — Guardados y colecciones con backend Supabase (local, en revisión)
+
+Tarea 6hw2F93mcj4JphQf (M2). Implementado en el worktree `aedifica-app-saved`, rama local `feat/saved-collections-backend` sobre `origin/main` @ 9a77411. Sin push, PR, merge ni despliegue remoto.
+
+- Migración aditiva 11: `saved_builds`, `collections`, `collection_builds`, FK compuestas de propietario, nombres únicos sin distinguir mayúsculas, grants sin UPDATE y la función de lectura `saved_models_snapshot()`. Detalle, despliegue, reversión sin borrar datos y QA manual en [ui-backend-handoff.md](ui-backend-handoff.md) §2.
+- La app usa `SupabaseSavedModelsRepository` en modo normal; el modo demo con `AEDIFICA_SAVED_DEMO=true` se conserva.
+- Verificado en una instancia Supabase local propia (`project_id` y puertos distintos, para no interferir con el stack compartido `aedifica-app`): pgTAP 237/237 (84 nuevas), 20 comprobaciones de carreras de dos sesiones, Flutter 368 en verde y 4 omitidas (la integración sin variables; 4/4 en verde al ejecutarla contra Supabase local con dos cuentas reales). Builds debug de Android e iOS (sin firma) compiladas.
+- Pendiente: comparar y desplegar la migración en remoto, QA en Android e iOS físicos y temáticas (6hw2F92WH5jxq9V7, sin cambios). No se probó en dispositivo.
+
 ## 17/11/2026 — Traspaso del clasificador físico a otro chat
 
 Julio pidió registrar las compras y el diseño del mecanismo con banda y dos V, y generar un handoff para continuar esa construcción en otro chat. Se documenta como experimental y pendiente de pruebas. El Scope v2 conserva el clasificador asistido individual como mínimo y la prioridad del 17/11 es diagnosticar y mejorar CV.
