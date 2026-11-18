@@ -11,7 +11,7 @@ colecciones y temáticas, y el estado de cada una.
 
 | Área | UI | Datos |
 |---|---|---|
-| Guardar / Guardado en el detalle | Terminada | **Supabase** (`SupabaseSavedModelsRepository`, migración 11). Probado con pgTAP, carreras de dos sesiones e integración contra Supabase local autenticado. **No desplegado** en el proyecto remoto ni probado en dispositivo (§2 «Despliegue» y «QA manual»). |
+| Guardar / Guardado en el detalle | Terminada | **Supabase** (`SupabaseSavedModelsRepository`, migración 11). Probado con pgTAP, carreras de dos sesiones e integración contra Supabase local autenticado. **No desplegado**: el remoto tiene 01–10 y falta la 11 (verificado el 18/11/2026). Tampoco se probó en dispositivo (§2 «Despliegue» y «QA manual»). |
 | «Guardar en colección» (selector, nueva colección, quitar) | Terminada | Supabase (mismo repositorio). |
 | Construir → Guardados (Todos los guardados + colecciones) | Terminada | Supabase (mismo repositorio). `UnconnectedSavedModelsRepository` ya no se usa en la app; queda para probar el estado «no conectado». |
 | Construir → Explorar → Temáticas | Terminada | **Provisional**: Naturaleza y Animales salen del mapeo por nombre que ya existía en la app (`ProvisionalBuildThemeRepository`). Objetos y Letras y números existen sin modelos y no se muestran. |
@@ -170,8 +170,15 @@ helper les pasa `supabase_db_aedifica-saved`.
 
 ### Despliegue (pendiente, lo hace Julio tras revisar)
 
-1. Comparar historial (solo lectura): `supabase migration list --linked`. Debe faltar únicamente
-   `20261117120000` en remoto.
+1. Comparar historial (solo lectura). **Verificado el 18/11/2026 por Julio en el SQL Editor del
+   proyecto remoto** (historial de migraciones de Supabase): están aplicadas `20260906064438`,
+   `20260906064439`, `20260906064440`, `20260906064441`, `20260928033836`, `20261005014815`,
+   `20261005042809`, `20261016040724`, `20261017120000` y `20261022120000` (migraciones 01–10).
+   Falta únicamente `20261117120000_11_saved_builds_and_collections.sql`.
+   `supabase migration list --linked` falló con HTTP 544 en el paso de *login-role*, mientras que el
+   SQL Editor respondió correctamente. Desde esta sesión de Claude el comando tampoco se pudo
+   ejecutar, porque lo denegaron los permisos. Antes del `db push`, repetir la comparación por
+   cualquiera de las dos vías por si el remoto cambió.
 2. Aplicar: `supabase db push` (solo agrega tablas, políticas, índices y una función; no toca
    datos existentes).
 3. Verificar con el SQL Editor o `psql` de solo lectura: tres tablas con RLS, ninguna fila de

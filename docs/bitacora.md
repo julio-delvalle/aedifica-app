@@ -11,6 +11,8 @@ Misma rama local `feat/saved-collections-backend`, sin push, PR, merge ni despli
 - G3: el stack aislado `aedifica-saved` tiene una receta durable con `--workdir` fijo y verificación de identidad (`supabase/tests/saved_local_stack.sh`). El `config.toml` versionado no cambió.
 - Resultados: Flutter 372 en verde y 4 omitidas, pgTAP 237, carreras 20/20, acceso 31/31 e integración 4/4 en el stack propio.
 - La comparación de migraciones con el remoto volvió a ser denegada por los permisos de la sesión. Queda pendiente para Julio: `supabase migration list --linked` desde `aedifica-app`.
+- Comparación remota verificada por Julio en el SQL Editor: el remoto tiene aplicadas las migraciones 01–10 (de `20260906064438` a `20261022120000`) y falta solo la `20261117120000` (migración 11). `supabase migration list --linked` falló con HTTP 544 en *login-role*, mientras que el SQL Editor respondió correctamente. La migración 11 sigue sin desplegar.
+- La rama se publicó en GitHub y se abrió un PR hacia `main`, sin merge. Siguen pendientes el despliegue de la migración 11 y el QA físico en Android e iOS. La tarea de Todoist sigue abierta.
 
 ## 17/11/2026 — Guardados y colecciones con backend Supabase (local, en revisión)
 
