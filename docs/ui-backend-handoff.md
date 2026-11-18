@@ -138,20 +138,35 @@ Cliente (`SupabaseSavedModelsRepository`):
 
 ### Pruebas
 
-| Qué | Cómo |
-|---|---|
-| pgTAP (84): grants, RLS, A/B/anon con JWT reales, `user_id` falsificado, colección ajena por INSERT y UPDATE, modelo no guardado, duplicados, nombres límite/mayúsculas/acentos/espacios, cascadas, instantánea de 1501 modelos | `supabase test db --local` (`supabase/tests/saved_collections_test.sql`) |
-| Carreras de dos sesiones (20 comprobaciones): nombres que difieren en mayúsculas, guardar dos veces, unsave ↔ pertenencia, borrar colección ↔ pertenencia | `AEDIFICA_DB_CONTAINER=supabase_db_<project_id> bash supabase/tests/saved_collections_race.sh` (sin contenedor por defecto: el stack local puede ser compartido) |
-| Corte y restauración de acceso (31), con fixture y rollback | `AEDIFICA_DB_CONTAINER=supabase_db_<project_id> bash supabase/tests/saved_collections_access.sh` |
-| Unitarias con HTTP falso (32): forma de las peticiones, respuestas vacías/ajenas/malformadas, errores, cambio de cuenta con escritura en vuelo y antes de la lectura de confirmación (A→B y cierre de sesión), relectura fallida, doble pulsación | `flutter test test/supabase_saved_models_repository_test.dart` |
-| Integración contra Supabase local con dos cuentas reales (4): persistencia desde un cliente y sesión nuevos, aislamiento, varias colecciones, errores de organización, controlador ante cambio de cuenta, instantánea de >1100 modelos | ver abajo; se omite si no hay variables y se niega a usar un host que no sea local |
+Todo lo que necesita Supabase corre en un stack local **propio**: `project_id = aedifica-saved`,
+API en 55321, base en 55322, resto en 553xx e inspector en 8183. El stack compartido
+`aedifica-app` (543xx, el del `supabase/config.toml` versionado, que no se cambia) puede estar en
+uso por otras sesiones. El helper `supabase/tests/saved_local_stack.sh` guarda un workdir durable
+en `../aedifica-local/supabase-saved` (se puede cambiar con `AEDIFICA_SAVED_WORKDIR`). Su
+`config.toml` se genera desde el versionado cambiando solo `project_id` y los puertos, y
+`migrations/`, `tests/` y `seed.sql` son enlaces a este worktree. El helper usa el mismo
+`--workdir` en `start`, `status`, `migration`, `test` y `stop`. Antes de cada uso comprueba que
+los contenedores sean de ese proyecto (etiqueta `com.supabase.cli.project`), que estén en esos
+puertos y que el API y la base de `supabase status` sean la misma instancia. La clave
+publishable se carga solo en el entorno del proceso de prueba y nunca se imprime. Nunca para,
+resetea ni consulta otros stacks.
 
 ```sh
-export AEDIFICA_IT_SUPABASE_URL=http://127.0.0.1:<puerto api>
-export AEDIFICA_IT_SUPABASE_KEY=<clave publishable local; `supabase status -o env`, no imprimir>
-export AEDIFICA_IT_DB_CONTAINER=supabase_db_<project_id>   # fixtures y limpieza, opcional
-flutter test test/integration/saved_models_supabase_test.dart
+bash supabase/tests/saved_local_stack.sh start        # prepara el workdir, exige puertos libres, arranca
+bash supabase/tests/saved_local_stack.sh all          # verify, migrate, test-db, race, access, integration
+bash supabase/tests/saved_local_stack.sh stop         # solo aedifica-saved; conserva el volumen
 ```
+
+| Qué | Comando del helper |
+|---|---|
+| pgTAP (84 de este bloque, en `saved_collections_test.sql`): grants, RLS, A/B/anon con JWT reales, `user_id` falsificado, colección ajena por INSERT y UPDATE, modelo no guardado, duplicados, nombres límite/mayúsculas/acentos/espacios, cascadas, instantánea de 1501 modelos | `test-db` (toda la suite) |
+| Carreras de dos sesiones (20 comprobaciones): nombres que difieren en mayúsculas, guardar dos veces, unsave ↔ pertenencia, borrar colección ↔ pertenencia | `race` |
+| Corte y restauración de acceso (31), con fixture y rollback | `access` |
+| Integración contra Supabase local con dos cuentas reales (4): persistencia desde un cliente y sesión nuevos, aislamiento, varias colecciones, errores de organización, controlador ante cambio de cuenta, instantánea de más de 1100 modelos | `integration`; sin el helper se omite, y se niega a usar un host que no sea local |
+| Unitarias con HTTP falso (32): forma de las peticiones, respuestas vacías/ajenas/malformadas, errores, cambio de cuenta con escritura en vuelo y antes de la lectura de confirmación (A→B y cierre de sesión), relectura fallida, doble pulsación | `flutter test test/supabase_saved_models_repository_test.dart` (sin Supabase) |
+
+Los scripts `race` y `access` exigen `AEDIFICA_DB_CONTAINER` y no tienen valor por defecto; el
+helper les pasa `supabase_db_aedifica-saved`.
 
 ### Despliegue (pendiente, lo hace Julio tras revisar)
 

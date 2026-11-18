@@ -1,11 +1,13 @@
 // SupabaseSavedModelsRepository against a LOCAL Supabase with real,
 // signed-in users (publishable key + user JWTs, never the service role).
-// Skipped unless configured; see docs/ui-backend-handoff.md §2 «Pruebas»:
+// Skipped unless configured. Run it on the isolated aedifica-saved stack
+// (docs/ui-backend-handoff.md §2 «Pruebas»), which sets the variables below
+// without printing the key:
 //
-//   AEDIFICA_IT_SUPABASE_URL=http://127.0.0.1:<api port> \
-//   AEDIFICA_IT_SUPABASE_KEY=<local publishable/anon key> \
-//   AEDIFICA_IT_DB_CONTAINER=supabase_db_<project_id>   # optional \
-//   flutter test test/integration/saved_models_supabase_test.dart
+//   bash supabase/tests/saved_local_stack.sh integration
+//
+// Variables: AEDIFICA_IT_SUPABASE_URL (local API), AEDIFICA_IT_SUPABASE_KEY
+// (local publishable key) and, optionally, AEDIFICA_IT_DB_CONTAINER.
 //
 // With AEDIFICA_IT_DB_CONTAINER, the database container is used as the
 // table owner only for fixtures (a 1100-model snapshot) and to delete the
