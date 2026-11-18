@@ -301,6 +301,46 @@ void main() {
     });
   });
 
+  // G1: the empty answer of an ignore-duplicates insert is held until the
+  // session has changed; the confirming read must then not be sent.
+  group('a session change before the confirming read', () {
+    final switches = <String, Future<void> Function(SupabaseClient)>{
+      'A → B': (client) => signIn(client, userB),
+      'A → signed out': (client) => client.auth.signOut(),
+    };
+    final writes =
+        <String, Future<void> Function(SupabaseSavedModelsRepository)>{
+      'saveModel': (repository) => repository.saveModel(userA, build1),
+      'setMembership': (repository) => repository.setMembership(userA,
+          buildId: build1, collectionId: coll1, member: true),
+    };
+    for (final write in writes.entries) {
+      for (final change in switches.entries) {
+        test('${write.key}, ${change.key}: rejected, no GET is sent', () async {
+          final release = Completer<void>();
+          final posted = Completer<void>();
+          server.respond = (r) async {
+            if (r.url.path.startsWith('/rest/') && r.method == 'POST') {
+              posted.complete();
+              await release.future;
+            }
+            return json(r, []);
+          };
+          final result = failure(write.value(repository));
+          await posted.future;
+          await change.value(client);
+          release.complete();
+          final error = await result;
+          expect(error.message,
+              anyOf(contains('Tu sesión cambió'), contains('Inicia sesión')));
+          expect(error.message, isNot(contains('No se pudo confirmar')));
+          expect(server.rest.map((r) => r.method), ['POST'],
+              reason: 'no confirming GET after the session changed');
+        });
+      }
+    }
+  });
+
   group('unsaveModel and deleteCollection', () {
     test('delete only the caller\'s row', () async {
       await repository.unsaveModel(userA, build1);

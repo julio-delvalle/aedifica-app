@@ -92,7 +92,7 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
       return;
     }
     await _confirmExists(
-        'saved_builds', {'user_id': userId, 'build_id': buildId});
+        userId, 'saved_builds', {'user_id': userId, 'build_id': buildId});
   }
 
   /// Deleting the saved_builds row removes its memberships in the same
@@ -205,7 +205,7 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
       _expectRow(rows, key);
       return;
     }
-    await _confirmExists('collection_builds', key);
+    await _confirmExists(userId, 'collection_builds', key);
   }
 
   /// The client must hold a session for [userId] before anything is sent.
@@ -229,8 +229,14 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
   }
 
   /// After an ignore-duplicates insert that returned nothing: success only
-  /// if the caller's row is really there.
-  Future<void> _confirmExists(String table, Map<String, String> key) async {
+  /// if the caller's row is really there. The session may have changed while
+  /// waiting for that answer, so it is checked again before this request.
+  Future<void> _confirmExists(
+    String userId,
+    String table,
+    Map<String, String> key,
+  ) async {
+    _requireSession(userId);
     final List<Map<String, dynamic>> rows;
     try {
       var query = _client.from(table).select(key.keys.join(', '));
