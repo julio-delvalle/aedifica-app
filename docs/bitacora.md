@@ -2,6 +2,16 @@
 
 Registro compartido consolidado el 17 de noviembre de 2026, America/Guatemala.
 
+## 18/11/2026 — Guardados: correcciones de revisión G1–G3 (local, en revisión)
+
+Misma rama local `feat/saved-collections-backend`, sin push, PR, merge ni despliegue.
+
+- G1: la lectura de confirmación tras un guardado o una pertenencia que ya existían vuelve a comprobar la sesión antes de enviarse. Se agregaron 4 pruebas deterministas (A→B y cierre de sesión, para guardar y para organizar).
+- G2: el corte y la restauración de acceso ahora son bloques que solo tocan privilegios (`supabase/ops/`), sin recrear la función. Se probaron con fixture y rollback (31 comprobaciones).
+- G3: el stack aislado `aedifica-saved` tiene una receta durable con `--workdir` fijo y verificación de identidad (`supabase/tests/saved_local_stack.sh`). El `config.toml` versionado no cambió.
+- Resultados: Flutter 372 en verde y 4 omitidas, pgTAP 237, carreras 20/20, acceso 31/31 e integración 4/4 en el stack propio.
+- La comparación de migraciones con el remoto volvió a ser denegada por los permisos de la sesión. Queda pendiente para Julio: `supabase migration list --linked` desde `aedifica-app`.
+
 ## 17/11/2026 — Guardados y colecciones con backend Supabase (local, en revisión)
 
 Tarea 6hw2F93mcj4JphQf (M2). Implementado en el worktree `aedifica-app-saved`, rama local `feat/saved-collections-backend` sobre `origin/main` @ 9a77411. Sin push, PR, merge ni despliegue remoto.
