@@ -11,6 +11,7 @@ import 'package:camera_test_app/data/catalog_repository.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
 import 'package:camera_test_app/data/saved_models_repository.dart';
 import 'package:camera_test_app/data/scan_repository.dart';
+import 'package:camera_test_app/data/supabase_saved_models_repository.dart';
 import 'package:camera_test_app/ui/bottom_navbar.dart';
 import 'package:camera_test_app/ui/build/saved_view.dart';
 import 'package:camera_test_app/ui/home/home_page.dart';
@@ -956,12 +957,17 @@ void main() {
       expect(find.text('Todos los guardados'), findsNothing);
     });
 
-    test('the default repository is unconnected unless the demo is enabled',
-        () {
+    test(
+        'the default repository is the account in Supabase unless the demo '
+        'is enabled', () {
+      // Building it does not touch Supabase (not initialized in tests).
       final repository = SavedModelsRepository.fromEnvironment();
-      expect(repository, isA<UnconnectedSavedModelsRepository>());
-      expect(repository.isPersistent, isFalse);
-      expect(InMemorySavedModelsRepository(demo: true).isPersistent, isFalse);
+      expect(repository, isA<SupabaseSavedModelsRepository>());
+      expect(repository.isPersistent, isTrue);
+      expect(repository.isDemo, isFalse);
+      final demo = InMemorySavedModelsRepository(demo: true);
+      expect(demo.isPersistent, isFalse);
+      expect(demo.isDemo, isTrue);
     });
   });
 
