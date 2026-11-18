@@ -142,7 +142,8 @@ Cliente (`SupabaseSavedModelsRepository`):
 |---|---|
 | pgTAP (84): grants, RLS, A/B/anon con JWT reales, `user_id` falsificado, colección ajena por INSERT y UPDATE, modelo no guardado, duplicados, nombres límite/mayúsculas/acentos/espacios, cascadas, instantánea de 1501 modelos | `supabase test db --local` (`supabase/tests/saved_collections_test.sql`) |
 | Carreras de dos sesiones (20 comprobaciones): nombres que difieren en mayúsculas, guardar dos veces, unsave ↔ pertenencia, borrar colección ↔ pertenencia | `AEDIFICA_DB_CONTAINER=supabase_db_<project_id> bash supabase/tests/saved_collections_race.sh` (sin contenedor por defecto: el stack local puede ser compartido) |
-| Unitarias con HTTP falso (28): forma de las peticiones, respuestas vacías/ajenas/malformadas, errores, cambio de cuenta con escritura en vuelo, relectura fallida, doble pulsación | `flutter test test/supabase_saved_models_repository_test.dart` |
+| Corte y restauración de acceso (31), con fixture y rollback | `AEDIFICA_DB_CONTAINER=supabase_db_<project_id> bash supabase/tests/saved_collections_access.sh` |
+| Unitarias con HTTP falso (32): forma de las peticiones, respuestas vacías/ajenas/malformadas, errores, cambio de cuenta con escritura en vuelo y antes de la lectura de confirmación (A→B y cierre de sesión), relectura fallida, doble pulsación | `flutter test test/supabase_saved_models_repository_test.dart` |
 | Integración contra Supabase local con dos cuentas reales (4): persistencia desde un cliente y sesión nuevos, aislamiento, varias colecciones, errores de organización, controlador ante cambio de cuenta, instantánea de >1100 modelos | ver abajo; se omite si no hay variables y se niega a usar un host que no sea local |
 
 ```sh
@@ -166,10 +167,24 @@ flutter test test/integration/saved_models_supabase_test.dart
 
 - **App:** volver a `UnconnectedSavedModelsRepository` en `fromEnvironment()` (o revertir el commit
   del cliente). Los datos quedan en la base.
-- **Acceso:** si hiciera falta cortar el acceso sin perder filas:
-  `revoke select, insert, delete on public.saved_builds, public.collections, public.collection_builds from authenticated;`
-  y `revoke execute on function public.saved_models_snapshot() from authenticated;`.
-  Para restablecerlo, volver a ejecutar las secciones 4 y 6 de la migración.
+- **Acceso:** para cortar el acceso de los clientes sin perder filas, y para restablecerlo, hay dos
+  bloques que solo cambian privilegios: no crean ni recrean tablas, índices, políticas ni la función.
+  Se ejecutan como propietario y en una sola transacción:
+
+  ```sh
+  psql "$DB_URL" --single-transaction -v ON_ERROR_STOP=1 -f supabase/ops/saved_collections_revoke_access.sql
+  psql "$DB_URL" --single-transaction -v ON_ERROR_STOP=1 -f supabase/ops/saved_collections_restore_access.sql
+  ```
+
+  El corte quita todo privilegio de tabla, columna y función a `public`, `anon` y `authenticated`.
+  La restauración vuelve a otorgar exactamente lo de la migración: `select`/`delete` de tabla,
+  `insert` solo en las columnas del cliente, sin `update`, y `execute` solo para `authenticated`.
+  Se puede repetir. **No** se deben volver a ejecutar secciones de la migración: la sección 6 usa
+  `create function` sin `or replace` y falla porque la función ya existe.
+  `supabase/tests/saved_collections_access.sh` ejecuta esos mismos dos archivos dentro de una
+  transacción con rollback (31 comprobaciones). Verifica que el corte deniega, que las filas se
+  conservan y que tras la restauración las ACL de tabla, columna y función son idénticas a las
+  de la migración.
 - **No** hacer `drop table`: borraría los guardados de los usuarios. Si alguna vez se decide
   retirar el esquema, antes exportar las tres tablas (`pg_dump --data-only -t …`).
 
