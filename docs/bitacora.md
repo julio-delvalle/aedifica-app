@@ -1,0 +1,56 @@
+# Aedifica — Bitácora del proyecto
+
+Registro compartido consolidado el 17 de noviembre de 2026, America/Guatemala.
+
+## 17/11/2026 — Traspaso del clasificador físico a otro chat
+
+Julio pidió registrar las compras y el diseño del mecanismo con banda y dos V, y generar un handoff para continuar esa construcción en otro chat. Se documenta como experimental y pendiente de pruebas. El Scope v2 conserva el clasificador asistido individual como mínimo y la prioridad del 17/11 es diagnosticar y mejorar CV.
+
+El [handoff del clasificador](handoffs/clasificador-fisico-banda-dos-v-2026-11-17.md) contiene inventario por compra, estado real de componentes, materiales pendientes, alimentación, GPIO, secuencia, pruebas, esfuerzo y mensaje para retomar.
+
+### Compras registradas
+
+- Steren Escala, 15/11 — un MOT-122 para banda, un ARD-400, un ARD-377 reflectivo, un portapilas de dos AA y su broche.
+- Materiales, 15/11 — tríptico de cartón corrugado blanco interior, cartulina blanca, tubos plásticos de juguete, pistola de silicona y tijera. Dimensiones reales y cantidad de tubos por medir.
+- C&D San Pedro Sula, 16/11 — dos vibradores con contrapeso de fábrica y dos módulos TB6612FNG. Julio leyó 6612FNG en el chip y confirmó la referencia SPSE3L3C1. Los componentes permanecían sellados y no se pudieron probar en tienda.
+- Equipo previo — ESP32-CAM de 2024/OV2640, kit nuevo con base USB cuya cámara se identificó después como GC2145, dos SG90, servo antiguo de tipo pendiente, fuente HWD-0525 5 V/2.5 A, probador, PCT, cables USB/Dupont/cobre, capacitores, multímetro, protoboard y AA. Inventario detallado y procedencia en el handoff.
+- No consta compra de resortes, rodamientos, ejes adicionales, barrera IR, cautín, regulador de motores o cámara nueva.
+
+### Diseño acordado y comprobaciones pendientes
+
+La V1 y V2 irán sobre resortes y entregarán tandas cortas a una banda blanca. La banda avanzará por etapas y se detendrá para capturar con cámara fija. El servo orientará la canaleta antes de descargar. La compuerta con servo de alimentación se retiró de la primera prueba. Una V por sí sola no garantiza separación individual ni permite asumir que se puede volcar una bolsa completa.
+
+Dos TB6612FNG ofrecen cuatro canales y se asignarán banda, V1 y V2, quedando uno libre. La primera prueba se hará a 3 V por motor. La alimentación integrada, el arranque simultáneo, el mapa de GPIO y el circuito del sensor requieren validación. El anuncio del vibrador mezcla 6 V con rango 1.5–3 V. Se adoptó 3 V como inicio conservador de prueba.
+
+El ARD-400 no se abrió en la tienda y el encaje con MOT-122 se estimó de palabra. No hay mediciones de eje, acople o relación de transmisión. El ARD-377 requiere calibración con banda vacía y piezas de distintos colores. El sensor KY-032 ofrecido es reflectivo y su compra no se confirmó.
+
+No se registraron aquí montajes, pruebas eléctricas, capturas nuevas ni validación end-to-end. La foto del motor confirma forma y contrapeso, sin demostrar fuerza suficiente para la V.
+
+### Software, prioridades y coordinación
+
+- Remoto de la app verificado con GitHub antes de este cambio documental — main 54a6a2e4de964fdac4ebe2ecd3513f73472c6154. Incluye UI Grafito y la integración histórica /13. El estado del firmware y los cambios locales de la Mac no se inspeccionaron.
+- Guardados y colecciones siguen pendientes en modo normal. Contrato actual en [ui-backend-handoff.md](ui-backend-handoff.md). Temáticas siguen provisionales. Ambas tareas permanecen abiertas P3.
+- La decisión del 17/11 prioriza evaluación CV después de la reunión con Luis Leal. La auditoría, dataset fijo, curvas train/val y evaluación COCO tienen tareas separadas. No concluir overfitting ni entrenar sin evidencia.
+- Las 50 capturas siguen pendientes de un reporte final. QA Grafito Android también está abierto. Las pruebas históricas de cámara/inferencia Android no equivalen al QA completo de la UI rediseñada.
+- La revisión de exposición de clave Roboflow está abierta P1. Requiere panel/permisos y prueba coordinada de app/herramientas después de cualquier rotación. No almacenar valores de claves.
+- El chat actual queda disponible para retomar Guardados u otro pendiente acordado con Julio, coordinando el bloque CV y la construcción física. No se inició implementación backend en esta actualización.
+
+### Tareas de referencia
+
+| Tarea | ID | Estado consultado |
+| --- | --- | --- |
+| Banda por etapas | 6hvV7hm4QGGX9MXf | Abierta P3 |
+| 50 capturas | 6hvV7hfvJfrJ4CC7 | Abierta P1 |
+| Unknown | 6hM59fwj2f7Vr3xf | Abierta P1 |
+| Guardados y colecciones | 6hw2F93mcj4JphQf | Abierta P3 |
+| Temáticas | 6hw2F92WH5jxq9V7 | Abierta P3 |
+| QA Grafito Android físico | 6hw3FhhR6PmFRP37 | Abierta P2 |
+| Exposición clave Roboflow | 6hx8RV9vwppqc727 | Abierta P1 |
+| Auditoría CV | 6j3F78GMjPcGHpv7 | Abierta P1 |
+| Comparar ESP32/móvil | 6j3F78JHcJVgXcG7 | Abierta P2 |
+
+## Historial relacionado
+
+La bitácora previa del proyecto es Aedifica_M4_Status_2026-10-22.md, actualizada históricamente hasta el 24/10 y ampliada con este registro. Conserva pruebas móviles y compras de octubre como antecedentes fechados. Los handoffs de cada bloque complementan este índice. La evaluación CV del 17/11 está en Aedifica_M4_Handoff_CV_Evaluacion_2026-11-17.md.
+
+La documentación refleja reportes de Julio, fotografías y lecturas remotas. Las pruebas y builds históricas reportadas por Claude se mantienen como tales, sin afirmar que se ejecutaron nuevamente en esta sesión.
