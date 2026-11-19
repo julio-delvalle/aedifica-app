@@ -11,7 +11,7 @@ colecciones y temáticas, y el estado de cada una.
 
 | Área | UI | Datos |
 |---|---|---|
-| Guardar / Guardado en el detalle | Terminada | **Supabase** (`SupabaseSavedModelsRepository`, migración 11). Probado con pgTAP, carreras de dos sesiones e integración contra Supabase local autenticado. **Migración 11 desplegada en el proyecto remoto** el 18/11/2026 a las 21:17 (America/Guatemala), es decir, 2026-11-19 03:17:10 UTC. Se verificó por catálogo y como `anon` (§2 «Despliegue»). QA en iPhone el 18/11/2026: 9/9 pasos correctos, con dos arreglos posteriores pendientes de repetir en el teléfono (§2 «QA manual»). Falta Android. El código de la app todavía no está en `main` (PR #3 sin merge). |
+| Guardar / Guardado en el detalle | Terminada | **Supabase** (`SupabaseSavedModelsRepository`, migración 11). Probado con pgTAP, carreras de dos sesiones e integración contra Supabase local autenticado. **Migración 11 desplegada en el proyecto remoto** el 18/11/2026 a las 21:17 (America/Guatemala), es decir, 2026-11-19 03:17:10 UTC. Se verificó por catálogo y como `anon` (§2 «Despliegue»). QA físico completo el 18/11/2026 en iPhone y Android (§2 «QA manual»). Integrado en `main` con el PR #3. |
 | «Guardar en colección» (selector, nueva colección, quitar) | Terminada | Supabase (mismo repositorio). |
 | Construir → Guardados (Todos los guardados + colecciones) | Terminada | Supabase (mismo repositorio). `UnconnectedSavedModelsRepository` ya no se usa en la app; queda para probar el estado «no conectado». |
 | Construir → Explorar → Temáticas | Terminada | **Provisional**: Naturaleza y Animales salen del mapeo por nombre que ya existía en la app (`ProvisionalBuildThemeRepository`). Objetos y Letras y números existen sin modelos y no se muestran. |
@@ -238,7 +238,7 @@ helper les pasa `supabase_db_aedifica-saved`.
 - **No** hacer `drop table`: borraría los guardados de los usuarios. Si alguna vez se decide
   retirar el esquema, antes exportar las tres tablas (`pg_dump --data-only -t …`).
 
-### QA manual en Android e iOS (iOS hecho; Android pendiente)
+### QA manual en Android e iOS (hecho el 18/11/2026)
 
 La migración ya está aplicada en el proyecto remoto. Hay una build release de iOS de esta rama, en
 modo normal y firmada con el equipo `43K29PL2JR`: `build/ios/iphoneos/Runner.app` en
@@ -286,7 +286,10 @@ proyecto remoto, con `flutter run --release`:
 | 3 | Correcto. «Cása» se acepta junto a «Casa»: es lo esperado (las tildes distinguen nombres). **Fallo:** tras un error, «Volver» y entrar otra vez a «Nueva colección» conservaba el texto anterior. Corregido; se agregó el paso 10. |
 | 7 | Correcto en el resultado, pero la app giraba alrededor de 1 minuto antes del error. Corregido con el tiempo límite de 15 s. Los toasts usan el color negro del tema para todo; los colores por tipo (error, advertencia, información) quedan para una tarea de UI aparte, porque el tema es compartido por toda la app. |
 
-Repetir en iPhone los pasos 3, 7 y 10 con la build nueva. Android sigue pendiente (pasos 1–10).
+**Repetición con la build de `675b944`**, el mismo día:
+
+- **iPhone:** pasos 3, 7 y 10 correctos. En modo avión, el error aparece de inmediato.
+- **Android:** pasos 1–10 correctos.
 
 ### Esquema orientativo original (conservado como referencia; ver «Implementación»)
 
@@ -346,4 +349,4 @@ Conexión: pasar la implementación Supabase en `BuildPage` en lugar de
 2. Implementación Supabase de `BuildThemeRepository` y carga de asignaciones reales.
 3. ~~Pruebas de integración de Guardados contra el backend local.~~ Hecho (§2 «Pruebas»).
 4. ~~Despliegue de la migración 11 en el proyecto remoto (§2 «Despliegue»).~~ Hecho el 18/11/2026.
-5. Revisión manual en Android e iOS de guardar, organizar, quitar y borrar colecciones (§2 «QA manual»). iOS hecho el 18/11/2026 (repetir 3, 7 y 10 tras los arreglos); Android pendiente.
+5. Revisión manual en Android e iOS de guardar, organizar, quitar y borrar colecciones (§2 «QA manual»). Hecho el 18/11/2026 en iOS y Android.

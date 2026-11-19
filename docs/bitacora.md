@@ -2,6 +2,13 @@
 
 Registro compartido consolidado el 17 de noviembre de 2026, America/Guatemala.
 
+## 18/11/2026 — Guardados: QA completo y merge del PR #3
+
+- **iPhone**, con la build de `675b944`: pasos 3, 7 y 10 correctos. En modo avión, el error aparece de inmediato.
+- **Android**, pasos 1–10: correctos.
+- El PR #3 se integra en `main`. Julio aprobó cerrar la tarea M2 (6hw2F93mcj4JphQf) en Todoist.
+- **Pendiente aparte, tarea de UI:** colores de toast por tipo: rojo para error, amarillo para advertencia y negro para información. Hoy todos salen del mismo `snackBarTheme` de Grafito.
+
 ## 18/11/2026 — Guardados: QA en iPhone y dos arreglos
 
 - QA en iPhone 17 Pro con la build release normal contra el remoto: los 9 pasos dieron el resultado esperado. Con eso queda probada también la escritura autenticada real en el remoto.
