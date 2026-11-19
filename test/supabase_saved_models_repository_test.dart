@@ -492,6 +492,48 @@ void main() {
     });
   });
 
+  group('request timeout', () {
+    late SupabaseSavedModelsRepository bounded;
+    late Completer<void> never;
+
+    setUp(() {
+      // A request with no network: the answer never arrives.
+      never = Completer<void>();
+      server.respond = (r) async {
+        await never.future;
+        return json(r, []);
+      };
+      bounded = SupabaseSavedModelsRepository(
+          client: client, requestTimeout: const Duration(milliseconds: 50));
+    });
+
+    test('defaults to 15 s', () {
+      expect(repository.requestTimeout, const Duration(seconds: 15));
+    });
+
+    test('a read gives up with the read error', () async {
+      final error = await failure(bounded.load(userA));
+      expect(error.message, 'No se pudieron leer tus guardados.');
+    });
+
+    test('a write that times out is unconfirmed, never a success', () async {
+      for (final write in <Future<Object?> Function()>[
+        () => bounded.saveModel(userA, build1),
+        () => bounded.unsaveModel(userA, build1),
+        () => bounded.createCollection(userA, 'Casa'),
+        () => bounded.deleteCollection(userA, coll1),
+        () => bounded.setMembership(userA,
+            buildId: build1, collectionId: coll1, member: true),
+        () => bounded.setMembership(userA,
+            buildId: build1, collectionId: coll1, member: false),
+      ]) {
+        final error = await failure(write());
+        expect(error.message, startsWith('No se pudo confirmar el cambio.'));
+      }
+      expect(server.rest, hasLength(6));
+    });
+  });
+
   group('with SavedModelsController', () {
     late SavedModelsController controller;
 

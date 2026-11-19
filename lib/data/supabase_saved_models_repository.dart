@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:camera_test_app/data/saved_models_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -16,9 +18,21 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class SupabaseSavedModelsRepository implements SavedModelsRepository {
   /// [client] defaults to `Supabase.instance.client`, read on first use so
   /// that building the repository needs no initialized Supabase.
-  SupabaseSavedModelsRepository({SupabaseClient? client}) : _override = client;
+  /// [requestTimeout] bounds each request: without it a request with no
+  /// network can wait for the platform's own timeout (about a minute on
+  /// iOS). A write that times out may still reach the server, so it is
+  /// reported as unconfirmed, never as a success or a clean failure.
+  SupabaseSavedModelsRepository({
+    SupabaseClient? client,
+    this.requestTimeout = defaultRequestTimeout,
+  }) : _override = client;
+
+  static const Duration defaultRequestTimeout = Duration(seconds: 15);
 
   final SupabaseClient? _override;
+  final Duration requestTimeout;
+
+  Future<T> _send<T>(Future<T> request) => request.timeout(requestTimeout);
 
   SupabaseClient get _client => _override ?? Supabase.instance.client;
 
@@ -64,7 +78,7 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
     _requireSession(userId);
     final Object? result;
     try {
-      result = await _client.rpc('saved_models_snapshot');
+      result = await _send(_client.rpc('saved_models_snapshot'));
     } catch (error) {
       throw _classify(error, write: false);
     }
@@ -79,11 +93,11 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
     _requireSession(userId);
     final List<Map<String, dynamic>> rows;
     try {
-      rows = await _client.from('saved_builds').upsert(
+      rows = await _send(_client.from('saved_builds').upsert(
         {'user_id': userId, 'build_id': buildId},
         onConflict: 'user_id,build_id',
         ignoreDuplicates: true,
-      ).select('user_id, build_id');
+      ).select('user_id, build_id'));
     } catch (error) {
       throw _classify(error, onForeignKey: (_) => _buildGone);
     }
@@ -102,11 +116,11 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
   Future<void> unsaveModel(String userId, String buildId) async {
     _requireSession(userId);
     try {
-      await _client
+      await _send(_client
           .from('saved_builds')
           .delete()
           .eq('user_id', userId)
-          .eq('build_id', buildId);
+          .eq('build_id', buildId));
     } catch (error) {
       throw _classify(error);
     }
@@ -120,8 +134,8 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
     _requireSession(userId);
     final List<Map<String, dynamic>> rows;
     try {
-      rows = await _client.from('collections').insert(
-          {'user_id': userId, 'name': trimmed}).select('id, user_id, name');
+      rows = await _send(_client.from('collections').insert(
+          {'user_id': userId, 'name': trimmed}).select('id, user_id, name'));
     } catch (error) {
       throw _classify(
         error,
@@ -144,11 +158,11 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
   Future<void> deleteCollection(String userId, String collectionId) async {
     _requireSession(userId);
     try {
-      await _client
+      await _send(_client
           .from('collections')
           .delete()
           .eq('user_id', userId)
-          .eq('id', collectionId);
+          .eq('id', collectionId));
     } catch (error) {
       throw _classify(error);
     }
@@ -169,12 +183,12 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
     };
     if (!member) {
       try {
-        await _client
+        await _send(_client
             .from('collection_builds')
             .delete()
             .eq('user_id', userId)
             .eq('collection_id', collectionId)
-            .eq('build_id', buildId);
+            .eq('build_id', buildId));
       } catch (error) {
         throw _classify(error);
       }
@@ -182,14 +196,14 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
     }
     final List<Map<String, dynamic>> rows;
     try {
-      rows = await _client
+      rows = await _send(_client
           .from('collection_builds')
           .upsert(
             key,
             onConflict: 'user_id,collection_id,build_id',
             ignoreDuplicates: true,
           )
-          .select('user_id, collection_id, build_id');
+          .select('user_id, collection_id, build_id'));
     } catch (error) {
       // Another user's collection fails the same composite FK as a deleted
       // one, so nothing tells the two apart.
@@ -243,7 +257,7 @@ class SupabaseSavedModelsRepository implements SavedModelsRepository {
       for (final entry in key.entries) {
         query = query.eq(entry.key, entry.value);
       }
-      rows = await query.limit(2);
+      rows = await _send(query.limit(2));
     } catch (error) {
       throw _classify(error);
     }
