@@ -11,6 +11,7 @@ import 'package:camera_test_app/data/catalog_repository.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
 import 'package:camera_test_app/data/saved_models_repository.dart';
 import 'package:camera_test_app/data/scan_repository.dart';
+import 'package:camera_test_app/data/supabase_saved_models_repository.dart';
 import 'package:camera_test_app/ui/bottom_navbar.dart';
 import 'package:camera_test_app/ui/build/saved_view.dart';
 import 'package:camera_test_app/ui/home/home_page.dart';
@@ -291,6 +292,35 @@ void main() {
       final tile = tester.widget<CheckboxListTile>(
           find.byKey(ValueKey('collection-option-${created.id}')));
       expect(tile.value, isTrue);
+    });
+
+    testWidgets('Nueva colección starts empty after Volver or Cancelar',
+        (tester) async {
+      await pumpDetail(tester, repository: RecordingSavedRepository());
+
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      for (final leave in [find.byTooltip('Volver'), find.text('Cancelar')]) {
+        await tester.tap(find.text('Nueva colección'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '   ');
+        await tester.tap(find.text('Crear'));
+        await tester.pumpAndSettle();
+        expect(
+            find.text('Escribe un nombre para la colección.'), findsOneWidget);
+
+        await tester.tap(leave);
+        await tester.pumpAndSettle();
+        expect(dialogText('Guardar en colección'), findsOneWidget);
+
+        await tester.tap(find.text('Nueva colección'));
+        await tester.pumpAndSettle();
+        final field = tester.widget<TextField>(find.byType(TextField));
+        expect(field.controller!.text, isEmpty);
+        expect(find.text('Escribe un nombre para la colección.'), findsNothing);
+        await tester.tap(find.byTooltip('Volver'));
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('Nueva colección fits with the keyboard open at a large scale',
@@ -956,12 +986,17 @@ void main() {
       expect(find.text('Todos los guardados'), findsNothing);
     });
 
-    test('the default repository is unconnected unless the demo is enabled',
-        () {
+    test(
+        'the default repository is the account in Supabase unless the demo '
+        'is enabled', () {
+      // Building it does not touch Supabase (not initialized in tests).
       final repository = SavedModelsRepository.fromEnvironment();
-      expect(repository, isA<UnconnectedSavedModelsRepository>());
-      expect(repository.isPersistent, isFalse);
-      expect(InMemorySavedModelsRepository(demo: true).isPersistent, isFalse);
+      expect(repository, isA<SupabaseSavedModelsRepository>());
+      expect(repository.isPersistent, isTrue);
+      expect(repository.isDemo, isFalse);
+      final demo = InMemorySavedModelsRepository(demo: true);
+      expect(demo.isPersistent, isFalse);
+      expect(demo.isDemo, isTrue);
     });
   });
 

@@ -1,3 +1,4 @@
+import 'package:camera_test_app/data/supabase_saved_models_repository.dart';
 import 'package:uuid/uuid.dart';
 
 /// A personal collection of saved models. «Todos los guardados» is not one of these: it is
@@ -94,19 +95,20 @@ abstract class SavedModelsRepository {
     required bool member,
   });
 
-  /// The repository the app uses: unconnected, unless the explicit demo is
-  /// enabled with --dart-define=AEDIFICA_SAVED_DEMO=true.
+  /// The repository the app uses: the user's account in Supabase, unless
+  /// the explicit demo is enabled with --dart-define=AEDIFICA_SAVED_DEMO=true.
   factory SavedModelsRepository.fromEnvironment() {
     const demo = bool.fromEnvironment('AEDIFICA_SAVED_DEMO');
     return demo
         ? InMemorySavedModelsRepository(demo: true)
-        : const UnconnectedSavedModelsRepository();
+        : SupabaseSavedModelsRepository();
   }
 }
 
-/// The default until the backend session adds tables and RLS: every call
-/// fails with [SavedModelsUnavailableException], so nothing is ever shown as
-/// saved.
+/// A backend that is not connected: every call fails with
+/// [SavedModelsUnavailableException], so nothing is ever shown as saved.
+/// The app no longer uses it (see [SavedModelsRepository.fromEnvironment]);
+/// it keeps the «no conectado» state of the UI testable.
 class UnconnectedSavedModelsRepository implements SavedModelsRepository {
   const UnconnectedSavedModelsRepository();
 
