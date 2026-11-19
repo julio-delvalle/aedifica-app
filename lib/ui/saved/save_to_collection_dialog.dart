@@ -149,6 +149,16 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
     });
   }
 
+  /// Back and Cancel discard the draft: the next «Nueva colección» starts
+  /// with an empty name and no error.
+  void _leaveNewCollection() {
+    _nameController.clear();
+    setState(() {
+      _step = _Step.selector;
+      _nameError = null;
+    });
+  }
+
   Future<void> _requestUnsave() async {
     if (_controller.snapshot.collectionsOf(widget.buildId).isNotEmpty) {
       setState(() => _step = _Step.confirmUnsave);
@@ -345,21 +355,11 @@ class _SaveToCollectionDialogState extends State<SaveToCollectionDialog> {
       leading: IconButton(
         tooltip: 'Volver',
         icon: const Icon(Icons.arrow_back),
-        onPressed: _creating
-            ? null
-            : () => setState(() {
-                  _step = _Step.selector;
-                  _nameError = null;
-                }),
+        onPressed: _creating ? null : _leaveNewCollection,
       ),
       actions: [
         TextButton(
-          onPressed: _creating
-              ? null
-              : () => setState(() {
-                    _step = _Step.selector;
-                    _nameError = null;
-                  }),
+          onPressed: _creating ? null : _leaveNewCollection,
           child: const Text('Cancelar'),
         ),
         FilledButton(

@@ -294,6 +294,35 @@ void main() {
       expect(tile.value, isTrue);
     });
 
+    testWidgets('Nueva colección starts empty after Volver or Cancelar',
+        (tester) async {
+      await pumpDetail(tester, repository: RecordingSavedRepository());
+
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      for (final leave in [find.byTooltip('Volver'), find.text('Cancelar')]) {
+        await tester.tap(find.text('Nueva colección'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '   ');
+        await tester.tap(find.text('Crear'));
+        await tester.pumpAndSettle();
+        expect(
+            find.text('Escribe un nombre para la colección.'), findsOneWidget);
+
+        await tester.tap(leave);
+        await tester.pumpAndSettle();
+        expect(dialogText('Guardar en colección'), findsOneWidget);
+
+        await tester.tap(find.text('Nueva colección'));
+        await tester.pumpAndSettle();
+        final field = tester.widget<TextField>(find.byType(TextField));
+        expect(field.controller!.text, isEmpty);
+        expect(find.text('Escribe un nombre para la colección.'), findsNothing);
+        await tester.tap(find.byTooltip('Volver'));
+        await tester.pumpAndSettle();
+      }
+    });
+
     testWidgets('Nueva colección fits with the keyboard open at a large scale',
         (tester) async {
       setPhone(tester, size: const Size(360, 640));
