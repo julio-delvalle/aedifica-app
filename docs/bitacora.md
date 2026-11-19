@@ -2,6 +2,18 @@
 
 Registro compartido consolidado el 17 de noviembre de 2026, America/Guatemala.
 
+## 18/11/2026 — Guardados: QA en iPhone y dos arreglos
+
+- QA en iPhone 17 Pro con la build release normal contra el remoto: los 9 pasos dieron el resultado esperado. Con eso queda probada también la escritura autenticada real en el remoto.
+- Arreglos:
+  - «Nueva colección» conservaba el nombre escrito tras «Volver» o «Cancelar». Ahora se limpia. Prueba de widget nueva, que falla sin el arreglo.
+  - En modo avión, guardar giraba alrededor de 1 minuto. Ahora cada petición tiene un límite de 15 s, y una escritura que lo agota se informa como no confirmada. 3 pruebas unitarias nuevas.
+- Decisiones de Julio:
+  - los nombres de colección distinguen tildes («Cása» ≠ «Casa»); se corrigió la documentación, que decía que se plegaban;
+  - los colores de toast por tipo quedan como tarea de UI aparte.
+- Resultados: Flutter 376 en verde y 4 omitidas; `flutter analyze` con los mismos 9 avisos *info*.
+- Pendiente: repetir en iPhone los pasos 3, 7 y 10; QA en Android; merge del PR #3.
+
 ## 18/11/2026 — Guardados: migración 11 desplegada en remoto; QA físico pendiente
 
 - La CLI conectó al proyecto remoto. El HTTP 544 anterior en `cli/login-role` fue transitorio del lado de Supabase; esta vez el endpoint respondió. Para usar la rama con la migración 11, el worktree `aedifica-app-saved` se vinculó al mismo proyecto que `aedifica-app` (`supabase/.temp`, ignorado por git).

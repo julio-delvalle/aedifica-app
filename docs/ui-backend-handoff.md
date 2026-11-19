@@ -11,7 +11,7 @@ colecciones y temáticas, y el estado de cada una.
 
 | Área | UI | Datos |
 |---|---|---|
-| Guardar / Guardado en el detalle | Terminada | **Supabase** (`SupabaseSavedModelsRepository`, migración 11). Probado con pgTAP, carreras de dos sesiones e integración contra Supabase local autenticado. **Migración 11 desplegada en el proyecto remoto** el 18/11/2026 a las 21:17 (America/Guatemala), es decir, 2026-11-19 03:17:10 UTC. Se verificó por catálogo y como `anon` (§2 «Despliegue»). **No se probó en dispositivo** (§2 «QA manual»). El código de la app todavía no está en `main` (PR #3 sin merge). |
+| Guardar / Guardado en el detalle | Terminada | **Supabase** (`SupabaseSavedModelsRepository`, migración 11). Probado con pgTAP, carreras de dos sesiones e integración contra Supabase local autenticado. **Migración 11 desplegada en el proyecto remoto** el 18/11/2026 a las 21:17 (America/Guatemala), es decir, 2026-11-19 03:17:10 UTC. Se verificó por catálogo y como `anon` (§2 «Despliegue»). QA en iPhone el 18/11/2026: 9/9 pasos correctos, con dos arreglos posteriores pendientes de repetir en el teléfono (§2 «QA manual»). Falta Android. El código de la app todavía no está en `main` (PR #3 sin merge). |
 | «Guardar en colección» (selector, nueva colección, quitar) | Terminada | Supabase (mismo repositorio). |
 | Construir → Guardados (Todos los guardados + colecciones) | Terminada | Supabase (mismo repositorio). `UnconnectedSavedModelsRepository` ya no se usa en la app; queda para probar el estado «no conectado». |
 | Construir → Explorar → Temáticas | Terminada | **Provisional**: Naturaleza y Animales salen del mapeo por nombre que ya existía en la app (`ProvisionalBuildThemeRepository`). Objetos y Letras y números existen sin modelos y no se muestran. |
@@ -135,6 +135,13 @@ Cliente (`SupabaseSavedModelsRepository`):
   `42501`, `PGRST3xx`) y «No se pudo confirmar el cambio…» cuando no hubo respuesta utilizable
   (red, tiempo agotado, estado de pasarela): la escritura pudo o no aplicarse. Nunca se reenvía sola
   ni se muestra texto del servidor.
+- Tiempo límite: cada petición espera como máximo 15 s (`requestTimeout`). Sin él, una petición
+  sin red esperaba el plazo de la plataforma (alrededor de un minuto en iOS, visto en el QA). Al
+  agotarse, una lectura da «No se pudieron leer tus guardados.» y una escritura «No se pudo
+  confirmar el cambio…», porque pudo llegar al servidor.
+- Nombres únicos sin distinguir mayúsculas («casa» = «Casa» = «CASA», también «ñandú» = «ÑANDÚ»),
+  pero **sí distinguen tildes**: «Cása» y «Casa» son nombres distintos. Es una decisión (Julio,
+  18/11/2026): en español la tilde cambia la palabra («papa» y «papá»).
 
 ### Pruebas
 
@@ -163,7 +170,7 @@ bash supabase/tests/saved_local_stack.sh stop         # solo aedifica-saved; con
 | Carreras de dos sesiones (20 comprobaciones): nombres que difieren en mayúsculas, guardar dos veces, unsave ↔ pertenencia, borrar colección ↔ pertenencia | `race` |
 | Corte y restauración de acceso (31), con fixture y rollback | `access` |
 | Integración contra Supabase local con dos cuentas reales (4): persistencia desde un cliente y sesión nuevos, aislamiento, varias colecciones, errores de organización, controlador ante cambio de cuenta, instantánea de más de 1100 modelos | `integration`; sin el helper se omite, y se niega a usar un host que no sea local |
-| Unitarias con HTTP falso (32): forma de las peticiones, respuestas vacías/ajenas/malformadas, errores, cambio de cuenta con escritura en vuelo y antes de la lectura de confirmación (A→B y cierre de sesión), relectura fallida, doble pulsación | `flutter test test/supabase_saved_models_repository_test.dart` (sin Supabase) |
+| Unitarias con HTTP falso (35): forma de las peticiones, respuestas vacías/ajenas/malformadas, errores, tiempo límite de lectura y de cada escritura, cambio de cuenta con escritura en vuelo y antes de la lectura de confirmación (A→B y cierre de sesión), relectura fallida, doble pulsación | `flutter test test/supabase_saved_models_repository_test.dart` (sin Supabase) |
 
 Los scripts `race` y `access` exigen `AEDIFICA_DB_CONTAINER` y no tienen valor por defecto; el
 helper les pasa `supabase_db_aedifica-saved`.
@@ -196,7 +203,7 @@ helper les pasa `supabase_db_aedifica-saved`.
    - Hay 9 políticas `select`/`insert`/`delete` `to authenticated`.
    - Existen las FK compuestas `collection_builds_collection_fkey` y `collection_builds_saved_build_fkey`,
      los checks `collections_name_trimmed` y `collections_name_length`, `collections_id_user_id_key`
-     y el índice único `(user_id, lower(name))`. La colación es ICU en_US.UTF-8 y pliega «ÑANDÚ».
+     y el índice único `(user_id, lower(name))`. La colación es ICU en_US.UTF-8: `lower` pasa «ÑANDÚ» a «ñandú» (no quita tildes).
    - `saved_models_snapshot()` es invoker y stable, con `search_path=""`; la ejecuta solo `authenticated`.
    - Por la API REST con la clave publishable como `anon`: lectura de las tablas, insert en
      `collections` y RPC de la instantánea devuelven 401/`42501`. `builds` sigue siendo público.
@@ -231,7 +238,7 @@ helper les pasa `supabase_db_aedifica-saved`.
 - **No** hacer `drop table`: borraría los guardados de los usuarios. Si alguna vez se decide
   retirar el esquema, antes exportar las tres tablas (`pg_dump --data-only -t …`).
 
-### QA manual en Android e iOS (pendiente)
+### QA manual en Android e iOS (iOS hecho; Android pendiente)
 
 La migración ya está aplicada en el proyecto remoto. Hay una build release de iOS de esta rama, en
 modo normal y firmada con el equipo `43K29PL2JR`: `build/ios/iphoneos/Runner.app` en
@@ -267,6 +274,19 @@ Con una build que apunte al proyecto donde se aplicó la migración:
    «puede no estar al día».
 8. Volver a A → todo lo de A sigue igual.
 9. Durante todo el recorrido no aparecen «Demo» ni «Guardados todavía no está conectado».
+10. En «Nueva colección», provocar un error (solo espacios), pulsar «Volver» o «Cancelar» y volver
+    a entrar → el campo está vacío y sin error.
+
+**Resultado en iPhone 17 Pro (iOS 27.2), 18/11/2026**, build release normal de `aae31a2` contra el
+proyecto remoto, con `flutter run --release`:
+
+| Paso | Resultado |
+|---|---|
+| 1, 2, 4, 5, 6, 8, 9 | Correctos |
+| 3 | Correcto. «Cása» se acepta junto a «Casa»: es lo esperado (las tildes distinguen nombres). **Fallo:** tras un error, «Volver» y entrar otra vez a «Nueva colección» conservaba el texto anterior. Corregido; se agregó el paso 10. |
+| 7 | Correcto en el resultado, pero la app giraba alrededor de 1 minuto antes del error. Corregido con el tiempo límite de 15 s. Los toasts usan el color negro del tema para todo; los colores por tipo (error, advertencia, información) quedan para una tarea de UI aparte, porque el tema es compartido por toda la app. |
+
+Repetir en iPhone los pasos 3, 7 y 10 con la build nueva. Android sigue pendiente (pasos 1–10).
 
 ### Esquema orientativo original (conservado como referencia; ver «Implementación»)
 
@@ -325,5 +345,5 @@ Conexión: pasar la implementación Supabase en `BuildPage` en lugar de
    aislamiento entre usuarios y de borrado consistente.~~ Hecho el 17/11/2026 (§2), en revisión.
 2. Implementación Supabase de `BuildThemeRepository` y carga de asignaciones reales.
 3. ~~Pruebas de integración de Guardados contra el backend local.~~ Hecho (§2 «Pruebas»).
-4. Despliegue de la migración 11 en el proyecto remoto (§2 «Despliegue»).
-5. Revisión manual en Android e iOS de guardar, organizar, quitar y borrar colecciones (§2 «QA manual»).
+4. ~~Despliegue de la migración 11 en el proyecto remoto (§2 «Despliegue»).~~ Hecho el 18/11/2026.
+5. Revisión manual en Android e iOS de guardar, organizar, quitar y borrar colecciones (§2 «QA manual»). iOS hecho el 18/11/2026 (repetir 3, 7 y 10 tras los arreglos); Android pendiente.
