@@ -11,7 +11,7 @@ colecciones y temáticas, y el estado de cada una.
 
 | Área | UI | Datos |
 |---|---|---|
-| Guardar / Guardado en el detalle | Terminada | **Supabase** (`SupabaseSavedModelsRepository`, migración 11). Probado con pgTAP, carreras de dos sesiones e integración contra Supabase local autenticado. **No desplegado**: el remoto tiene 01–10 y falta la 11 (verificado el 18/11/2026). Tampoco se probó en dispositivo (§2 «Despliegue» y «QA manual»). |
+| Guardar / Guardado en el detalle | Terminada | **Supabase** (`SupabaseSavedModelsRepository`, migración 11). Probado con pgTAP, carreras de dos sesiones e integración contra Supabase local autenticado. **Migración 11 desplegada en el proyecto remoto** el 18/11/2026 a las 21:17 (America/Guatemala), es decir, 2026-11-19 03:17:10 UTC. Se verificó por catálogo y como `anon` (§2 «Despliegue»). **No se probó en dispositivo** (§2 «QA manual»). El código de la app todavía no está en `main` (PR #3 sin merge). |
 | «Guardar en colección» (selector, nueva colección, quitar) | Terminada | Supabase (mismo repositorio). |
 | Construir → Guardados (Todos los guardados + colecciones) | Terminada | Supabase (mismo repositorio). `UnconnectedSavedModelsRepository` ya no se usa en la app; queda para probar el estado «no conectado». |
 | Construir → Explorar → Temáticas | Terminada | **Provisional**: Naturaleza y Animales salen del mapeo por nombre que ya existía en la app (`ProvisionalBuildThemeRepository`). Objetos y Letras y números existen sin modelos y no se muestran. |
@@ -168,22 +168,43 @@ bash supabase/tests/saved_local_stack.sh stop         # solo aedifica-saved; con
 Los scripts `race` y `access` exigen `AEDIFICA_DB_CONTAINER` y no tienen valor por defecto; el
 helper les pasa `supabase_db_aedifica-saved`.
 
-### Despliegue (pendiente, lo hace Julio tras revisar)
+### Despliegue (migración 11 aplicada el 18/11/2026)
 
-1. Comparar historial (solo lectura). **Verificado el 18/11/2026 por Julio en el SQL Editor del
-   proyecto remoto** (historial de migraciones de Supabase): están aplicadas `20260906064438`,
-   `20260906064439`, `20260906064440`, `20260906064441`, `20260928033836`, `20261005014815`,
-   `20261005042809`, `20261016040724`, `20261017120000` y `20261022120000` (migraciones 01–10).
-   Falta únicamente `20261117120000_11_saved_builds_and_collections.sql`.
-   `supabase migration list --linked` falló con HTTP 544 en el paso de *login-role*, mientras que el
-   SQL Editor respondió correctamente. Desde esta sesión de Claude el comando tampoco se pudo
-   ejecutar, porque lo denegaron los permisos. Antes del `db push`, repetir la comparación por
-   cualquiera de las dos vías por si el remoto cambió.
-2. Aplicar: `supabase db push` (solo agrega tablas, políticas, índices y una función; no toca
-   datos existentes).
-3. Verificar con el SQL Editor o `psql` de solo lectura: tres tablas con RLS, ninguna fila de
-   `information_schema.role_table_grants` para `anon` en ellas, y `authenticated` sin `UPDATE`.
-4. Publicar una build de la app con este código. Una app anterior sigue mostrando «no conectado».
+1. **Comparación previa.** Julio la verificó el 18/11/2026 en el SQL Editor: el remoto tenía aplicadas
+   las migraciones 01–10 (`20260906064438`, `20260906064439`, `20260906064440`, `20260906064441`,
+   `20260928033836`, `20261005014815`, `20261005042809`, `20261016040724`, `20261017120000` y
+   `20261022120000`). Faltaba solo `20261117120000_11_saved_builds_and_collections.sql`.
+2. **Conexión de la CLI.** Antes, `supabase migration list --linked` fallaba con HTTP 544 en
+   `POST /v1/projects/<ref>/cli/login-role`, el endpoint de la API de gestión que crea un rol
+   temporal de conexión, mientras el SQL Editor respondía bien. El 18/11 a las 21:16 el mismo
+   endpoint respondió y la CLI conectó: el 544 fue transitorio del lado de Supabase, no de las
+   credenciales ni de la configuración local. Para tener la migración 11 en local, el worktree
+   `aedifica-app-saved` se vinculó con `supabase link` al mismo proyecto que `aedifica-app`
+   (`supabase/.temp`, ignorado por git).
+3. **Historial y dry-run** (CLI 2.116.0, desde `feat/saved-collections-backend` @ `caaed44`):
+   `migration list --linked` mostró 01–10 en local y remoto, y la 11 solo en local.
+   `db push --linked --dry-run` respondió «Would push: 20261117120000_11_saved_builds_and_collections.sql»,
+   sin seeds ni roles. El archivo coincidía con HEAD y con PR #3 (sin cambios desde `4036d40`).
+4. **Aplicado.** `supabase db push --linked` terminó el 2026-11-19 03:17:10 UTC con exit 0 y aplicó
+   únicamente esa migración.
+5. **Verificado en remoto** con `supabase db query --linked`, solo `SELECT` de catálogo:
+   - El historial va de 01 a 11.
+   - `saved_builds`, `collections` y `collection_builds` existen con RLS activa (sin *force*) y 0 filas.
+   - `authenticated` tiene `SELECT` y `DELETE` de tabla, e `INSERT` solo en `saved_builds(user_id, build_id)`,
+     `collections(user_id, name)` y `collection_builds(user_id, collection_id, build_id)`. No tiene `UPDATE`.
+   - `anon` y `PUBLIC` no tienen ningún privilegio.
+   - Hay 9 políticas `select`/`insert`/`delete` `to authenticated`.
+   - Existen las FK compuestas `collection_builds_collection_fkey` y `collection_builds_saved_build_fkey`,
+     los checks `collections_name_trimmed` y `collections_name_length`, `collections_id_user_id_key`
+     y el índice único `(user_id, lower(name))`. La colación es ICU en_US.UTF-8 y pliega «ÑANDÚ».
+   - `saved_models_snapshot()` es invoker y stable, con `search_path=""`; la ejecuta solo `authenticated`.
+   - Por la API REST con la clave publishable como `anon`: lectura de las tablas, insert en
+     `collections` y RPC de la instantánea devuelven 401/`42501`. `builds` sigue siendo público.
+6. **Falta:**
+   - integrar la app (PR #3);
+   - el QA físico;
+   - probar la escritura real como usuario autenticado en el remoto. Solo se probó en local; se
+     cubre con el QA manual.
 
 ### Reversión sin borrar datos
 
@@ -210,7 +231,24 @@ helper les pasa `supabase_db_aedifica-saved`.
 - **No** hacer `drop table`: borraría los guardados de los usuarios. Si alguna vez se decide
   retirar el esquema, antes exportar las tres tablas (`pg_dump --data-only -t …`).
 
-### QA manual en Android e iOS (no ejecutado en esta sesión)
+### QA manual en Android e iOS (pendiente)
+
+La migración ya está aplicada en el proyecto remoto. Hay una build release de iOS de esta rama, en
+modo normal y firmada con el equipo `43K29PL2JR`: `build/ios/iphoneos/Runner.app` en
+`aedifica-app-saved`, compilada el 18/11/2026 desde `caaed44` con
+`--dart-define-from-file=../aedifica-app/config/flutter_env.local.json` (por referencia, sin copiar).
+**No se instaló:** el iPhone 17 Pro aparecía emparejado pero `unavailable`, sin cable ni red.
+Para instalarla con el teléfono desbloqueado y conectado por cable:
+
+```sh
+cd /Users/juliodelvalle/Desktop/TESIS/aedifica-app-saved
+xcrun devicectl device install app --device 533FDF0E-569C-5A15-860F-9821B48F1410 build/ios/iphoneos/Runner.app
+# o reconstruir e instalar en un paso:
+flutter run --release --dart-define-from-file=/Users/juliodelvalle/Desktop/TESIS/aedifica-app/config/flutter_env.local.json
+```
+
+Es la versión normal: no se debe pasar `AEDIFICA_SAVED_DEMO`, y no debe aparecer la etiqueta «Demo».
+En Android: `flutter run --release --dart-define-from-file=…` con el teléfono conectado.
 
 Con una build que apunte al proyecto donde se aplicó la migración:
 
@@ -228,6 +266,7 @@ Con una build que apunte al proyecto donde se aplicó la migración:
    Con red, cortar la red justo tras guardar: lo confirmado se mantiene y se marca
    «puede no estar al día».
 8. Volver a A → todo lo de A sigue igual.
+9. Durante todo el recorrido no aparecen «Demo» ni «Guardados todavía no está conectado».
 
 ### Esquema orientativo original (conservado como referencia; ver «Implementación»)
 

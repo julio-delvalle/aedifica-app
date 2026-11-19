@@ -2,6 +2,22 @@
 
 Registro compartido consolidado el 17 de noviembre de 2026, America/Guatemala.
 
+## 18/11/2026 — Guardados: migración 11 desplegada en remoto; QA físico pendiente
+
+- La CLI conectó al proyecto remoto. El HTTP 544 anterior en `cli/login-role` fue transitorio del lado de Supabase; esta vez el endpoint respondió. Para usar la rama con la migración 11, el worktree `aedifica-app-saved` se vinculó al mismo proyecto que `aedifica-app` (`supabase/.temp`, ignorado por git).
+- `migration list --linked`: 01–10 en local y remoto, la 11 solo en local. `db push --dry-run`: solo la 11, sin seeds ni roles.
+- **Se aplicó `20261117120000_11_saved_builds_and_collections.sql`** el 18/11 a las 21:17 (2026-11-19 03:17:10 UTC), desde `caaed44`. Detalle de la verificación en [ui-backend-handoff.md](ui-backend-handoff.md) §2 «Despliegue»:
+  - historial de 01 a 11;
+  - las 3 tablas con RLS y 0 filas;
+  - permisos sin UPDATE y `anon` sin acceso, comprobado también por REST (401/42501);
+  - la función invoker con `search_path` vacío.
+- Se compiló una build release de iOS en modo normal y firmada. **No se instaló:** el iPhone aparecía `unavailable`. El comando de instalación y los pasos de QA están en el handoff.
+- Pendiente:
+  - QA físico en iOS y Android;
+  - escritura real autenticada contra el remoto (se cubre con el QA);
+  - merge del PR #3.
+  La tarea de Todoist sigue abierta.
+
 ## 18/11/2026 — Guardados: correcciones de revisión G1–G3 (local, en revisión)
 
 Misma rama local `feat/saved-collections-backend`, sin push, PR, merge ni despliegue.
