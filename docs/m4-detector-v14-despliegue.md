@@ -1,14 +1,19 @@
 # Despliegue de aedifica/14 (M4)
 
-Rama `feat/detector-v14` @ `7c0f991`, PR #4. Detector:
+Rama `feat/detector-v14`, PR #4. Builds instaladas desde `7c0f991`. Detector:
 - endpoint: `https://serverless.roboflow.com/aedifica/14`;
 - modelo servido: `jdelvallegalileo/aedifica-14-yolo26l-t1`.
 
 /14 remoto mejora frente a /13 remoto, pero **no** pasó la equivalencia con Colab. Las cifras de Colab y las del servicio no se presentan como equivalentes.
 
-## Pendiente
+## Fixtures reales de /14
 
-- [ ] **Fixtures reales de /14.** La carpeta `candidato_final_v14/publicacion_*` (`humo/`, `respuestas_v14/`) no está sincronizada en el equipo de desarrollo. Las pruebas usan respuestas de /13 y ninguna cuenta como evidencia de /14.
+- [x] **Agregados** en `test/fixtures/roboflow_aedifica14/`. Las respuestas que guardó el notebook (`candidato_final_v14/publicacion_*`) no estaban accesibles, así que se usaron 3 peticiones nuevas a /14, autorizadas por el usuario, con imágenes locales:
+  - **IMG_0906:** 0 cajas.
+  - **IMG_0885:** 1 × 0/3003.
+  - **val 3040_61:** 18 cajas, 6 de cada clase.
+- Las tres devolvieron `jdelvallegalileo/aedifica-14-yolo26l-t1`. Se guardaron sin modificar, con su SHA-256 y procedencia en el README, y se revisaron en busca de secretos.
+- Ya no se usan respuestas de /13 con el alias sustituido.
 
 ## A. Comprobaciones automatizadas
 
@@ -60,6 +65,15 @@ Rama `feat/detector-v14` @ `7c0f991`, PR #4. Detector:
 - Desde la migración se confirmaron 2 escaneos /13 anteriores; el último a las 04:32:21 UTC.
 - Se crearon y confirmaron 2 escaneos /14 nuevos, uno por teléfono; el último a las 04:34:28 UTC.
 - Pendientes: 24. Un solo modelo activo: /14.
+
+### Fixtures y pruebas (2026-11-26)
+
+- **Peticiones a /14:** 3 de las 3 autorizadas, de 04:39:17 a 04:39:34 UTC, todas HTTP 200; unos 8.5 s cada una.
+- **Pruebas:**
+  - `flutter analyze`: los mismos 9 infos de antes;
+  - `flutter test`: 397 pasan, 4 omitidas;
+  - las pruebas de detector, cliente y revisión se ejecutaron con salida de red bloqueada (`sandbox-exec`, solo localhost): 65 pasan. En el mismo sandbox, curl a Roboflow falla.
+- No se repitió la migración ni se reinstalaron las apps: solo cambian fixtures, pruebas y documentación.
 
 ## B. Comprobaciones manuales (las hace el usuario)
 
