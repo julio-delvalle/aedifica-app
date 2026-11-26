@@ -5,6 +5,7 @@ import 'package:camera_test_app/ui/inventory/inventory_page.dart';
 import 'package:camera_test_app/ui/scan/part_picker_page.dart';
 import 'package:camera_test_app/ui/scan/scan_image_view.dart';
 import 'package:camera_test_app/ui/scan/scan_review_controller.dart';
+import 'package:camera_test_app/ui/theme/graphite_theme.dart';
 import 'package:flutter/material.dart';
 
 /// Saves a quick-scan draft (when given one) and reviews its detections:
@@ -295,6 +296,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
             analyzedHeight: _analyzedHeight!,
             detections: detections,
             sizeResolver: widget.imageSizeResolver,
+            onTap: _openPhotoZoom,
           )
         else
           Text(
@@ -423,6 +425,21 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
         '${outcome.total} antes del error. $reason La operación pudo quedar '
         'aplicada solo en parte; la lista muestra el estado actual y puedes '
         'continuar revisando.';
+  }
+
+  /// The photo full screen with pinch-to-zoom. It follows the controller,
+  /// so a detection reviewed there (or here) updates both views.
+  void _openPhotoZoom() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (context) => _ScanPhotoZoomPage(
+        controller: _controller,
+        image: () => _image,
+        analyzedWidth: _analyzedWidth!,
+        analyzedHeight: _analyzedHeight!,
+        sizeResolver: widget.imageSizeResolver,
+        onCorrect: _correct,
+      ),
+    ));
   }
 
   Future<void> _correct(ScanDetection detection) async {
@@ -709,6 +726,162 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
               isError ? scheme.onErrorContainer : scheme.onSecondaryContainer,
         ),
       ),
+    );
+  }
+}
+
+/// «Foto del escaneo»: the review photo full screen. Tapping a box or its
+/// label opens that detection's card, with the same Aceptar / Corregir /
+/// Rechazar actions as the list (same controller, same rules).
+class _ScanPhotoZoomPage extends StatelessWidget {
+  const _ScanPhotoZoomPage({
+    required this.controller,
+    required this.image,
+    required this.analyzedWidth,
+    required this.analyzedHeight,
+    required this.sizeResolver,
+    required this.onCorrect,
+  });
+
+  final ScanReviewController controller;
+
+  /// Read on every build: the review drops the photo with the session.
+  final ImageProvider? Function() image;
+  final int analyzedWidth;
+  final int analyzedHeight;
+  final ImageSizeResolver sizeResolver;
+  final Future<void> Function(ScanDetection detection) onCorrect;
+
+  Future<void> _openDetection(BuildContext context, String detectionId) {
+    return showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => ListenableBuilder(
+        listenable: controller,
+        builder: (sheetContext, _) {
+          final detections = controller.detections;
+          final index = detections.indexWhere((d) => d.id == detectionId);
+          if (index < 0 || image() == null) {
+            return const SizedBox(height: 96);
+          }
+          final detection = detections[index];
+          // Each action closes the sheet; the photo behind it shows the
+          // new colour and label as soon as the controller has it.
+          void run(VoidCallback action) {
+            Navigator.of(sheetContext).pop();
+            action();
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: _DetectionTile(
+                key: ValueKey('zoom-detection-${detection.id}'),
+                number: index + 1,
+                detection: detection,
+                editable: controller.isEditable,
+                busy: controller.isBusy,
+                updating: controller.updatingDetectionId == detection.id,
+                onAccept: () => run(() => controller.accept(detection)),
+                onCorrect: () => run(() => onCorrect(detection)),
+                onReject: () => run(() => controller.reject(detection)),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final g = GraphiteColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final photo = image();
+        final failure = controller.actionFailure;
+        return Scaffold(
+          backgroundColor: g.imageBackground,
+          appBar: AppBar(
+            title: const Text('Foto del escaneo'),
+            bottom: controller.isBusy
+                ? const PreferredSize(
+                    preferredSize: Size.fromHeight(2),
+                    child: LinearProgressIndicator(minHeight: 2),
+                  )
+                : null,
+          ),
+          body: SafeArea(
+            child: photo == null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'La foto ya no está disponible. Vuelve a la revisión.',
+                        textAlign: TextAlign.center,
+                        style: textTheme.bodyMedium,
+                      ),
+                    ),
+                  )
+                : Column(
+                    children: [
+                      if (failure != null)
+                        Container(
+                          key: const ValueKey('zoom-action-failure'),
+                          width: double.infinity,
+                          color: Theme.of(context).colorScheme.errorContainer,
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            _ScanReviewPageState._actionFailureMessage(failure),
+                            style: TextStyle(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onErrorContainer),
+                          ),
+                        ),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) => InteractiveViewer(
+                            key: const ValueKey('scan-photo-zoom'),
+                            minScale: 1,
+                            maxScale: 8,
+                            child: Center(
+                              child: ScanImageView(
+                                image: photo,
+                                analyzedWidth: analyzedWidth,
+                                analyzedHeight: analyzedHeight,
+                                detections: controller.detections,
+                                sizeResolver: sizeResolver,
+                                // Leaves room for the mismatch note, if any.
+                                maxHeight:
+                                    (constraints.maxHeight - 72).clamp(0, 1e6),
+                                onDetectionTap: (index) => _openDetection(
+                                    context, controller.detections[index].id),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text(
+                          controller.isEditable
+                              ? 'Pellizca para ampliar. Toca una etiqueta o '
+                                  'caja para revisarla.'
+                              : 'Pellizca para ampliar. Toca una etiqueta o '
+                                  'caja para ver su detalle.',
+                          textAlign: TextAlign.center,
+                          style: textTheme.bodySmall
+                              ?.copyWith(color: g.textSecondary),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        );
+      },
     );
   }
 }

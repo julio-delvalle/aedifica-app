@@ -700,6 +700,111 @@ void main() {
       expect(find.byKey(const ValueKey('scan-box-1')), findsOneWidget);
     });
 
+    testWidgets('detections are reviewed from the zoom view; both views update',
+        (tester) async {
+      final repository = FakeScanRepository();
+      final inventory = FakeInventoryRepository();
+      await pumpReview(tester,
+          draft:
+              draftFor(image: MemoryImage(Uint8List.fromList(kTransparentPng))),
+          repository: repository,
+          inventory: inventory,
+          auth: FakeAuthUserSource(userA));
+      await tester.tap(find.byKey(const ValueKey('scan-photo')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Toca una etiqueta o caja para revisarla'),
+          findsOneWidget);
+
+      Finder sheetButton(String id, String label) => find.descendant(
+          of: find.byKey(ValueKey('zoom-detection-$id')),
+          matching: find.widgetWithText(TextButton, label));
+      Finder label(int n) => find.byKey(ValueKey('scan-label-$n'));
+      Color labelColor(int n) => tester
+          .widget<Container>(
+              find.descendant(of: label(n), matching: find.byType(Container)))
+          .color!;
+
+      // Tap a label: its card opens; Aceptar closes it and recolours the box.
+      final pendingColor = labelColor(1);
+      await tester.tap(label(1));
+      await tester.pumpAndSettle();
+      expect(
+          find.byKey(const ValueKey('zoom-detection-det-1')), findsOneWidget);
+      await tester.tap(sheetButton('det-1', 'Aceptar'));
+      await tester.pumpAndSettle();
+      expect(repository.reviewCalls,
+          [const ReviewCall('det-1', DetectionReviewStatus.accepted, '3003')]);
+      expect(find.byKey(const ValueKey('zoom-detection-det-1')), findsNothing);
+      expect(labelColor(1), isNot(pendingColor));
+      expect(find.text('Foto del escaneo'), findsOneWidget);
+
+      // Tap a box: correct through the part picker, back on the zoom view.
+      await tester.tap(find.byKey(const ValueKey('scan-box-4')));
+      await tester.pumpAndSettle();
+      await tester.tap(sheetButton('det-4', 'Corregir'));
+      await tester.pumpAndSettle();
+      expect(find.text('Corregir detección'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '3023');
+      await tester.pump(const Duration(milliseconds: 300));
+      inventory.pendingSearches.single.complete(const [
+        CatalogPart(partNumber: '3023', name: 'Plate 1 x 2', imagePath: null),
+      ]);
+      await tester.pump();
+      await tester.tap(find.text('Pieza 3023'));
+      await tester.pumpAndSettle();
+      expect(repository.reviewCalls.last,
+          const ReviewCall('det-4', DetectionReviewStatus.corrected, '3023'));
+      expect(find.text('Foto del escaneo'), findsOneWidget);
+      expect(
+          find.descendant(of: label(4), matching: find.text('4 - Plate 1 x 2')),
+          findsOneWidget);
+
+      await tester.tap(label(2));
+      await tester.pumpAndSettle();
+      await tester.tap(sheetButton('det-2', 'Rechazar'));
+      await tester.pumpAndSettle();
+      expect(repository.reviewCalls.last,
+          const ReviewCall('det-2', DetectionReviewStatus.rejected, null));
+
+      // A tap away from every detection opens nothing.
+      final view =
+          tester.getRect(find.byKey(const ValueKey('scan-photo-zoom')));
+      await tester.tapAt(view.bottomRight - const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+
+      // The list already shows the three reviews.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(inCard('det-1', find.text('Aceptada: 3003 · Brick 2 x 2')),
+          findsOneWidget);
+      expect(inCard('det-4', find.text('Corregida: 3023 · Plate 1 x 2')),
+          findsOneWidget);
+      expect(inCard('det-2', find.text('Rechazada')), findsOneWidget);
+      expect(find.text('6 detecciones · 3 pendientes'), findsOneWidget);
+      expect(repository.reviewCalls, hasLength(3));
+    });
+
+    test('a tap picks the label first, then the smallest box', () {
+      const big = Rect.fromLTWH(0, 0, 100, 100);
+      const small = Rect.fromLTWH(40, 40, 10, 10);
+      const labels = [
+        Rect.fromLTWH(0, 100, 40, 8),
+        Rect.fromLTWH(40, 32, 40, 8),
+      ];
+      int? at(Offset p) =>
+          detectionIndexAt(p, boxes: const [big, small], labels: labels);
+      expect(at(const Offset(45, 45)), 1); // inside both boxes: the smaller
+      expect(at(const Offset(20, 20)), 0);
+      expect(at(const Offset(60, 35)), 1); // its label
+      expect(at(const Offset(10, 104)), 0); // label outside the boxes
+      // An exact hit beats a neighbour's padded area.
+      expect(at(const Offset(39, 104)), 0);
+      // Slop reaches a tiny target just outside it; nothing far away.
+      expect(at(const Offset(102, 50)), 0);
+      expect(at(const Offset(150, 150)), isNull);
+    });
+
     testWidgets('a photo that does not match is shown without boxes',
         (tester) async {
       final repository = FakeScanRepository();

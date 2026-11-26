@@ -67,7 +67,8 @@ class ScanImageView extends StatefulWidget {
     required this.detections,
     this.sizeResolver = resolveDecodedImageSize,
     this.maxHeight = 360,
-    this.zoomable = true,
+    this.onTap,
+    this.onDetectionTap,
   });
 
   final ImageProvider image;
@@ -77,9 +78,14 @@ class ScanImageView extends StatefulWidget {
   final ImageSizeResolver sizeResolver;
   final double maxHeight;
 
-  /// Whether a tap opens the photo full screen with pinch-to-zoom (off in
-  /// that full-screen copy itself).
-  final bool zoomable;
+  /// A tap on the photo (the review opens it full screen). When set and
+  /// [onDetectionTap] is not, the whole photo is the target and a hint is
+  /// shown under it.
+  final VoidCallback? onTap;
+
+  /// A tap on a box or its label, with the detection's index. Taps that
+  /// hit no detection go to [onTap], if any.
+  final ValueChanged<int>? onDetectionTap;
 
   @override
   State<ScanImageView> createState() => _ScanImageViewState();
@@ -122,12 +128,6 @@ class _ScanImageViewState extends State<ScanImageView> {
         size.height == widget.analyzedHeight;
   }
 
-  void _openZoom(BuildContext context) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (context) => _ScanPhotoZoomPage(view: widget),
-    ));
-  }
-
   @override
   Widget build(BuildContext context) {
     final analyzed = Size(
@@ -160,17 +160,19 @@ class _ScanImageViewState extends State<ScanImageView> {
           // Measured and painted with the same resolved style.
           final labelStyle =
               DefaultTextStyle.of(context).style.merge(_labelStyle);
+          final labelSizes = [
+            for (final label in labels)
+              _measureLabel(label, labelStyle, textScaler),
+          ];
           final labelOrigins = aligned
               ? layoutDetectionLabels(
                   boxes: boxes,
-                  labelSizes: [
-                    for (final label in labels)
-                      _measureLabel(label, labelStyle, textScaler),
-                  ],
+                  labelSizes: labelSizes,
                   bounds: imageRect,
                 )
               : const <Offset>[];
-          return SizedBox(
+          final onDetectionTap = widget.onDetectionTap;
+          final overlay = SizedBox(
             width: container.width,
             height: container.height,
             child: Stack(
@@ -212,6 +214,26 @@ class _ScanImageViewState extends State<ScanImageView> {
               ],
             ),
           );
+          if (!aligned || onDetectionTap == null) return overlay;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (details) {
+              final index = detectionIndexAt(
+                details.localPosition,
+                boxes: boxes,
+                labels: [
+                  for (var i = 0; i < boxes.length; i++)
+                    labelOrigins[i] & labelSizes[i],
+                ],
+              );
+              if (index != null) {
+                onDetectionTap(index);
+              } else {
+                widget.onTap?.call();
+              }
+            },
+            child: overlay,
+          );
         },
       ),
     );
@@ -220,10 +242,10 @@ class _ScanImageViewState extends State<ScanImageView> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.zoomable) ...[
+        if (widget.onTap != null && widget.onDetectionTap == null) ...[
           GestureDetector(
             key: const ValueKey('scan-photo'),
-            onTap: () => _openZoom(context),
+            onTap: widget.onTap,
             child: photo,
           ),
           Padding(
@@ -292,6 +314,37 @@ Size _measureLabel(String label, TextStyle style, TextScaler textScaler) {
   );
   painter.dispose();
   return size;
+}
+
+/// Which detection a tap at [point] means, or null. Labels win, topmost
+/// (last painted) first; otherwise the smallest box containing the point,
+/// so a small piece inside a larger box stays reachable. An exact hit is
+/// looked for first; only then are hit areas padded by [slop], so tiny
+/// labels and boxes can still be tapped without stealing from neighbours.
+int? detectionIndexAt(
+  Offset point, {
+  required List<Rect> boxes,
+  required List<Rect> labels,
+  double slop = 4,
+}) {
+  int? hit(double pad) {
+    for (var i = labels.length - 1; i >= 0; i--) {
+      if (labels[i].inflate(pad).contains(point)) return i;
+    }
+    int? best;
+    double? bestArea;
+    for (var i = 0; i < boxes.length; i++) {
+      if (!boxes[i].inflate(pad).contains(point)) continue;
+      final area = boxes[i].width * boxes[i].height;
+      if (bestArea == null || area < bestArea) {
+        best = i;
+        bestArea = area;
+      }
+    }
+    return best;
+  }
+
+  return hit(0) ?? hit(slop);
 }
 
 /// Top-left corner of each label (same order as [boxes]).
@@ -386,43 +439,6 @@ class _DetectionLabel extends StatelessWidget {
           softWrap: false,
           textScaler: textScaler,
           style: style,
-        ),
-      ),
-    );
-  }
-}
-
-/// The same photo and boxes full screen, with pinch-to-zoom and panning.
-class _ScanPhotoZoomPage extends StatelessWidget {
-  const _ScanPhotoZoomPage({required this.view});
-
-  final ScanImageView view;
-
-  @override
-  Widget build(BuildContext context) {
-    final g = GraphiteColors.of(context);
-    return Scaffold(
-      backgroundColor: g.imageBackground,
-      appBar: AppBar(title: const Text('Foto del escaneo')),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) => InteractiveViewer(
-            key: const ValueKey('scan-photo-zoom'),
-            minScale: 1,
-            maxScale: 8,
-            child: Center(
-              child: ScanImageView(
-                image: view.image,
-                analyzedWidth: view.analyzedWidth,
-                analyzedHeight: view.analyzedHeight,
-                detections: view.detections,
-                sizeResolver: view.sizeResolver,
-                // Leaves room for the mismatch note, if any.
-                maxHeight: math.max(0, constraints.maxHeight - 72),
-                zoomable: false,
-              ),
-            ),
-          ),
         ),
       ),
     );
