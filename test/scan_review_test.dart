@@ -1246,7 +1246,7 @@ void main() {
           auth: FakeAuthUserSource(userA));
 
       Finder boxText(int number, String text) => find.descendant(
-            of: find.byKey(ValueKey('scan-box-$number')),
+            of: find.byKey(ValueKey('scan-label-$number')),
             matching: find.text(text),
           );
 
@@ -1273,8 +1273,8 @@ void main() {
     });
 
     testWidgets(
-        'a label wider than a tiny box is cut, with the full text '
-        'available', (tester) async {
+        'a label wider than a tiny box is shown whole, outside the box and '
+        'inside the photo', (tester) async {
       final repository = FakeScanRepository();
       await pumpReview(tester,
           draft: draftFor(
@@ -1288,37 +1288,105 @@ void main() {
                   bboxY: 0.5,
                   bboxWidth: 0.004,
                   bboxHeight: 0.003),
+              // Touching the top-right corner of the photo.
+              DetectorPrediction(
+                  classId: 0,
+                  rawClass: '3003',
+                  confidence: 0.9,
+                  bboxX: 0.995,
+                  bboxY: 0.004,
+                  bboxWidth: 0.01,
+                  bboxHeight: 0.008),
             ],
           ),
           repository: repository,
           auth: FakeAuthUserSource(userA));
 
       expect(tester.takeException(), isNull);
-      final boxFinder = find.byKey(const ValueKey('scan-box-1'));
-      final box = tester.getRect(boxFinder);
+      final box = tester.getRect(find.byKey(const ValueKey('scan-box-1')));
       expect(box.width, lessThan(10));
 
-      // The label sits inside a clip that does not extend past the box, so
-      // nothing is painted outside it however long the name is.
-      final clip =
-          find.descendant(of: boxFinder, matching: find.byType(ClipRect));
-      expect(clip, findsOneWidget);
-      final clipRect = tester.getRect(clip);
-      expect(clipRect.left, greaterThanOrEqualTo(box.left - 0.01));
-      expect(clipRect.right, lessThanOrEqualTo(box.right + 0.01));
+      final labelFinder = find.byKey(const ValueKey('scan-label-1'));
+      final label = tester.getRect(labelFinder);
+      // Wider than the box, not clipped by it, not ellipsized, right above it.
+      expect(label.width, greaterThan(box.width * 3));
       expect(
-        find.descendant(of: clip, matching: find.text('1 - Brick 2 x 2')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<Text>(find.descendant(
-                of: clip, matching: find.text('1 - Brick 2 x 2')))
-            .overflow,
-        TextOverflow.ellipsis,
-      );
-      // Full text on long-press / hover.
+          find.descendant(
+              of: find.byType(ScanImageView), matching: find.byType(ClipRect)),
+          findsNothing);
+      final text = tester.widget<Text>(find.descendant(
+          of: labelFinder, matching: find.text('1 - Brick 2 x 2')));
+      expect(text.overflow, isNot(TextOverflow.ellipsis));
+      expect(label.bottom, closeTo(box.top, 0.01));
+      // Left-aligned with the box unless that would leave the photo.
+      expect(label.left, lessThanOrEqualTo(box.left + 0.01));
+      expect(label.right, greaterThanOrEqualTo(box.right - 0.01));
       expect(find.byTooltip('1 - Brick 2 x 2'), findsOneWidget);
+
+      // Near the top-right corner: below its box and pulled inside the photo.
+      final view = tester.getRect(find.byType(ScanImageView));
+      final image =
+          containedImageRect(const Size(3024, 4032), Size(view.width, 360))
+              .shift(view.topLeft);
+      final cornerBox =
+          tester.getRect(find.byKey(const ValueKey('scan-box-2')));
+      final cornerLabel =
+          tester.getRect(find.byKey(const ValueKey('scan-label-2')));
+      expect(cornerLabel.top, closeTo(cornerBox.bottom, 0.01));
+      expect(cornerLabel.right, lessThanOrEqualTo(image.right + 0.01));
+      expect(cornerLabel.left, greaterThanOrEqualTo(image.left - 0.01));
+    });
+
+    group('label layout', () {
+      const bounds = Rect.fromLTWH(0, 0, 200, 300);
+      const size = Size(60, 14);
+
+      test('goes above the box, aligned with its left edge', () {
+        final origins = layoutDetectionLabels(
+          boxes: const [Rect.fromLTWH(50, 100, 10, 10)],
+          labelSizes: const [size],
+          bounds: bounds,
+        );
+        expect(origins.single, const Offset(50, 86));
+      });
+
+      test('goes below a box at the top and stays inside the bounds', () {
+        final origins = layoutDetectionLabels(
+          boxes: const [
+            Rect.fromLTWH(10, 5, 10, 10),
+            Rect.fromLTWH(185, 150, 10, 10),
+            Rect.fromLTWH(-5, 150, 10, 10),
+          ],
+          labelSizes: const [size, size, size],
+          bounds: bounds,
+        );
+        expect(origins[0], const Offset(10, 15));
+        expect(origins[1], const Offset(140, 136));
+        expect(origins[2], const Offset(0, 136));
+      });
+
+      test('nearby labels do not overlap', () {
+        const boxes = [
+          Rect.fromLTWH(50, 100, 10, 10),
+          Rect.fromLTWH(70, 102, 10, 10),
+          Rect.fromLTWH(60, 98, 10, 10),
+        ];
+        final origins = layoutDetectionLabels(
+          boxes: boxes,
+          labelSizes: const [size, size, size],
+          bounds: bounds,
+        );
+        final rects = [for (final o in origins) o & size];
+        for (var i = 0; i < rects.length; i++) {
+          expect(bounds.contains(rects[i].topLeft), isTrue);
+          for (var j = i + 1; j < rects.length; j++) {
+            expect(rects[i].overlaps(rects[j]), isFalse,
+                reason: 'labels ${i + 1} and ${j + 1}');
+          }
+        }
+        // The first one keeps its preferred spot.
+        expect(origins.first, const Offset(50, 86));
+      });
     });
   });
 

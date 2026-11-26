@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:camera_test_app/data/scan_repository.dart';
 import 'package:flutter/material.dart';
@@ -137,6 +138,29 @@ class _ScanImageViewState extends State<ScanImageView> {
                     : widget.maxHeight,
               );
               final imageRect = containedImageRect(analyzed, container);
+              final boxes = [
+                for (final detection in widget.detections)
+                  detectionRect(detection, imageRect),
+              ];
+              final labels = [
+                for (var i = 0; i < widget.detections.length; i++)
+                  detectionBoxLabel(i + 1, widget.detections[i]),
+              ];
+              final textScaler = MediaQuery.textScalerOf(context)
+                  .clamp(maxScaleFactor: _labelMaxTextScale);
+              // Measured and painted with the same resolved style.
+              final labelStyle =
+                  DefaultTextStyle.of(context).style.merge(_labelStyle);
+              final labelOrigins = aligned
+                  ? layoutDetectionLabels(
+                      boxes: boxes,
+                      labelSizes: [
+                        for (final label in labels)
+                          _measureLabel(label, labelStyle, textScaler),
+                      ],
+                      bounds: imageRect,
+                    )
+                  : const <Offset>[];
               return SizedBox(
                 width: container.width,
                 height: container.height,
@@ -150,16 +174,32 @@ class _ScanImageViewState extends State<ScanImageView> {
                             const Center(child: Icon(Icons.broken_image)),
                       ),
                     ),
-                    if (aligned)
+                    if (aligned) ...[
                       for (var i = 0; i < widget.detections.length; i++)
                         Positioned.fromRect(
-                          rect: detectionRect(widget.detections[i], imageRect),
+                          rect: boxes[i],
                           child: _DetectionBox(
                             key: ValueKey('scan-box-${i + 1}'),
-                            number: i + 1,
-                            detection: widget.detections[i],
+                            color: reviewStatusColor(
+                                context, widget.detections[i].reviewStatus),
                           ),
                         ),
+                      // Labels are sized by their text, not by the box, and
+                      // painted after every box so no border crosses them.
+                      for (var i = 0; i < widget.detections.length; i++)
+                        Positioned(
+                          left: labelOrigins[i].dx,
+                          top: labelOrigins[i].dy,
+                          child: _DetectionLabel(
+                            key: ValueKey('scan-label-${i + 1}'),
+                            label: labels[i],
+                            color: reviewStatusColor(
+                                context, widget.detections[i].reviewStatus),
+                            style: labelStyle,
+                            textScaler: textScaler,
+                          ),
+                        ),
+                    ],
                   ],
                 ),
               );
@@ -185,42 +225,125 @@ class _ScanImageViewState extends State<ScanImageView> {
   }
 }
 
-class _DetectionBox extends StatelessWidget {
-  const _DetectionBox({
-    super.key,
-    required this.number,
-    required this.detection,
-  });
+const double _labelFontSize = 11;
+const double _labelMaxTextScale = 1.3;
+const EdgeInsets _labelPadding =
+    EdgeInsets.symmetric(horizontal: 3, vertical: 1);
+const TextStyle _labelStyle = TextStyle(
+  color: Colors.white,
+  fontSize: _labelFontSize,
+  fontWeight: FontWeight.w600,
+  height: 1.2,
+);
 
-  final int number;
-  final ScanDetection detection;
+/// The size a label's background takes: its text plus padding, nothing more.
+Size _measureLabel(String label, TextStyle style, TextScaler textScaler) {
+  final painter = TextPainter(
+    text: TextSpan(text: label, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: textScaler,
+    maxLines: 1,
+  )..layout();
+  final size = Size(
+    painter.width + _labelPadding.horizontal,
+    painter.height + _labelPadding.vertical,
+  );
+  painter.dispose();
+  return size;
+}
+
+/// Top-left corner of each label (same order as [boxes]).
+///
+/// A label goes just above its box, aligned with its left edge; when there
+/// is no room above (box near the top of the image) it goes just below.
+/// Every label stays inside [bounds]. If that spot overlaps a label already
+/// placed, the nearest free spot directly above or below one of those labels
+/// is used instead; with none free, the preferred spot is kept.
+List<Offset> layoutDetectionLabels({
+  required List<Rect> boxes,
+  required List<Size> labelSizes,
+  required Rect bounds,
+}) {
+  final placed = <Rect>[];
+  final origins = <Offset>[];
+  for (var i = 0; i < boxes.length; i++) {
+    final box = boxes[i];
+    final size = labelSizes[i];
+    final maxLeft = math.max(bounds.left, bounds.right - size.width);
+    final maxTop = math.max(bounds.top, bounds.bottom - size.height);
+    final left = box.left.clamp(bounds.left, maxLeft);
+    bool fits(double top) => top >= bounds.top - 0.01 && top <= maxTop + 0.01;
+
+    final above = box.top - size.height;
+    final below = box.bottom;
+    final preferred = fits(above)
+        ? above
+        : fits(below)
+            ? below
+            : box.top.clamp(bounds.top, maxTop);
+
+    bool free(double top) {
+      final rect = Rect.fromLTWH(left, top, size.width, size.height);
+      return placed.every((other) => !other.overlaps(rect));
+    }
+
+    final candidates = <double>[
+      preferred,
+      if (fits(below)) below,
+      for (final other in placed) ...[
+        other.top - size.height,
+        other.bottom,
+      ],
+    ].where((top) => fits(top) && free(top)).toList()
+      ..sort((a, b) => (a - preferred).abs().compareTo((b - preferred).abs()));
+
+    final top = candidates.isEmpty ? preferred : candidates.first;
+    origins.add(Offset(left, top));
+    placed.add(Rect.fromLTWH(left, top, size.width, size.height));
+  }
+  return origins;
+}
+
+class _DetectionBox extends StatelessWidget {
+  const _DetectionBox({super.key, required this.color});
+
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final color = reviewStatusColor(context, detection.reviewStatus);
-    final label = detectionBoxLabel(number, detection);
     return DecoratedBox(
       decoration: BoxDecoration(border: Border.all(color: color, width: 2)),
-      // The label never paints past the box: it is cut (with an ellipsis
-      // when there is room for one) and the full text stays available on
-      // long-press / hover.
-      child: ClipRect(
-        child: Align(
-          alignment: Alignment.topLeft,
-          child: Tooltip(
-            message: label,
-            child: Container(
-              color: color,
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 11),
-              ),
-            ),
-          ),
+    );
+  }
+}
+
+class _DetectionLabel extends StatelessWidget {
+  const _DetectionLabel({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.style,
+    required this.textScaler,
+  });
+
+  final String label;
+  final Color color;
+  final TextStyle style;
+  final TextScaler textScaler;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: label,
+      child: Container(
+        color: color,
+        padding: _labelPadding,
+        child: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          textScaler: textScaler,
+          style: style,
         ),
       ),
     );

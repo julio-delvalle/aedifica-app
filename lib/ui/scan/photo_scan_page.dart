@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -96,7 +95,6 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
   static const int _photoGeneration = 0;
 
   bool _isLoading = false;
-  bool _useAdvancedModel = false;
 
   // The last analysis, shown in the page.
   bool _analyzed = false;
@@ -139,10 +137,7 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _analyze() {
-    if (_isQuick && _useAdvancedModel) return _sendImageDoubleModel();
-    return _sendImageOriginal();
-  }
+  Future<void> _analyze() => _sendImageOriginal();
 
   // aedifica/13, the detector of record.
   Future<void> _sendImageOriginal() async {
@@ -240,134 +235,6 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
       // No URL, key or body in either the log or the message.
       debugPrint('Detector request failed: $error');
       _showMessage(error.message);
-    } catch (e) {
-      // Type only: an http ClientException's message includes the URI, and
-      // with it the api_key.
-      debugPrint('Detector request failed: ${e.runtimeType}');
-      _showMessage('No se pudo analizar la foto.');
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  /// The previous two-model pipeline («modelo avanzado»), kept as it was.
-  /// Its results are only used for the temporary quick scan.
-  Future<void> _sendImageDoubleModel() async {
-    if (AppConfig.roboflowApiKey.isEmpty) {
-      _showMessage(
-          'Falta configurar ROBOFLOW_API_KEY para poder detectar piezas.');
-      return;
-    }
-
-    setState(() => _isLoading = true);
-
-    try {
-      final bytes = await widget.image.readAsBytes();
-      final img = img_lib.decodeImage(bytes);
-      if (img == null) throw Exception('Failed to decode image');
-
-      final base64Image = base64Encode(bytes);
-      const apiKey = AppConfig.roboflowApiKey;
-      const workspace = 'lego-brick-detector-xvqkq';
-      const modelVersion = '2';
-
-      final uri =
-          Uri.parse('https://detect.roboflow.com/$workspace/$modelVersion')
-              .replace(queryParameters: {
-        'api_key': apiKey,
-        'confidence': '0.3',
-        'format': 'json'
-      });
-
-      final response = await http.post(
-        uri,
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: base64Image,
-      );
-
-      if (response.statusCode != 200) {
-        // Status only: the body may echo request details.
-        debugPrint('Detector request failed: HTTP ${response.statusCode}');
-        _showMessage('No se pudo analizar la foto.');
-        return;
-      }
-
-      // The response body is not logged.
-      final responseData = jsonDecode(response.body);
-      final predictions =
-          List<Map<String, dynamic>>.from(responseData['predictions'] ?? []);
-      final foundObjectsModel4 = <String, int>{};
-
-      for (final prediction in predictions) {
-        final double x = prediction['x'];
-        final double y = prediction['y'];
-        final double width = prediction['width'];
-        final double height = prediction['height'];
-
-        // 10% margin around each box, clamped to the image.
-        final marginWidth = width * 0.1;
-        final marginHeight = height * 0.1;
-        final left =
-            (x - (width / 2) - marginWidth).clamp(0.0, img.width.toDouble());
-        final top =
-            (y - (height / 2) - marginHeight).clamp(0.0, img.height.toDouble());
-        final right =
-            (x + (width / 2) + marginWidth).clamp(0.0, img.width.toDouble());
-        final bottom =
-            (y + (height / 2) + marginHeight).clamp(0.0, img.height.toDouble());
-
-        final croppedImage = img_lib.copyCrop(img,
-            x: left.toInt(),
-            y: top.toInt(),
-            width: (right - left).toInt(),
-            height: (bottom - top).toInt());
-
-        final base64CroppedImage =
-            base64Encode(img_lib.encodeJpg(croppedImage));
-
-        const workspaceAedifica = 'aedifica';
-        const modelVersionAedifica = '3';
-        final uri4 = Uri.parse(
-                'https://detect.roboflow.com/$workspaceAedifica/$modelVersionAedifica')
-            .replace(queryParameters: {
-          'api_key': apiKey,
-          'confidence': '0.7',
-          'format': 'json'
-        });
-
-        final croppedResponse = await http.post(
-          uri4,
-          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: base64CroppedImage,
-        );
-
-        if (croppedResponse.statusCode == 200) {
-          final croppedResponseData = jsonDecode(croppedResponse.body);
-          final List<dynamic> predictionsModel4 =
-              croppedResponseData['predictions'] ?? [];
-          if (predictionsModel4.isNotEmpty) {
-            final predictedClass = predictionsModel4[0]['class'].toString();
-            foundObjectsModel4[predictedClass] =
-                (foundObjectsModel4[predictedClass] ?? 0) + 1;
-          }
-        } else {
-          debugPrint(
-              'Error from aedifica model: HTTP ${croppedResponse.statusCode}');
-        }
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _analyzed = true;
-        _ticket = null;
-        _savable = null;
-        _offerSave = false;
-        _sessionStillValid = false;
-        _foundObjects = foundObjectsModel4;
-        _ignoredCount = 0;
-        _notSavableReason = null;
-      });
-      await _loadMatches(foundObjectsModel4);
     } catch (e) {
       // Type only: an http ClientException's message includes the URI, and
       // with it the api_key.
@@ -498,14 +365,6 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
                 style: textTheme.bodyMedium?.copyWith(color: g.textSecondary),
               ),
             ),
-            if (_isQuick)
-              SwitchListTile(
-                title: const Text('Usar modelo avanzado (más lento)'),
-                value: _useAdvancedModel,
-                onChanged: _isLoading
-                    ? null
-                    : (value) => setState(() => _useAdvancedModel = value),
-              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(GraphiteSpacing.page,
                   GraphiteSpacing.s, GraphiteSpacing.page, 0),
