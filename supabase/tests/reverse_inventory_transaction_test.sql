@@ -30,7 +30,7 @@ grant select, insert on t_tx, t_res to authenticated, anon;
 
 create temp table t_model as
 select id from public.detector_models
-where provider = 'roboflow' and model_name = 'aedifica' and model_version = '13';
+where provider = 'roboflow' and model_name = 'aedifica' and model_version = '14';
 grant select on t_model to authenticated;
 
 -- Gives movement [name] an increasing created_at (see header).
