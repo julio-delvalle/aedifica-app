@@ -8,7 +8,6 @@ import 'dart:io';
 
 import 'package:camera_test_app/config/appearance_controller.dart';
 import 'package:camera_test_app/data/build_theme_repository.dart';
-import 'package:camera_test_app/data/detector_prediction.dart';
 import 'package:camera_test_app/data/inventory_repository.dart';
 import 'package:camera_test_app/data/saved_models_repository.dart';
 import 'package:camera_test_app/ui/bottom_navbar.dart';
@@ -159,13 +158,10 @@ void main() {
       final file = File('${dir.path}/photo.png');
       await file.writeAsBytes(img.encodePng(img.Image(width: 8, height: 8)));
       photoPath = file.path;
-      // A real aedifica/13 answer (one 3003) with only its served alias
-      // replaced by aedifica/14's, which keeps the same taxonomy.
+      // A real aedifica/14 answer: one 3003.
       detectorAnswer = jsonDecode(
-          File('test/fixtures/roboflow_aedifica13/IMG_0885_3003.json')
+          File('test/fixtures/roboflow_aedifica14/IMG_0885_3003.json')
               .readAsStringSync()) as Map<String, Object?>;
-      (detectorAnswer['resolved_model'] as Map)['model_id'] =
-          servedDetectorModelId;
     });
 
     Future<(FakeInventoryRepository, FakeScanRepository)> openAnalysis(

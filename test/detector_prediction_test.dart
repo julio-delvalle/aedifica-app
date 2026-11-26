@@ -1,10 +1,8 @@
 // Offline tests for the aedifica/14 response parser (M2.4, M4) and for the
-// quick scan's per-part counts. Real aedifica/13 responses live in
-// test/fixtures/roboflow_aedifica13 (see its README); no raw aedifica/14
-// response is stored in the repository yet. /14 keeps /13's taxonomy and
-// response shape, so the /13 files are used both to show that /13's alias is
-// now refused and, with only the alias rewritten in memory, to exercise the
-// real shape.
+// quick scan's per-part counts. Real responses, stored unmodified:
+// test/fixtures/roboflow_aedifica14 (accepted) and
+// test/fixtures/roboflow_aedifica13 (refused for new scans). See their
+// READMEs for provenance. Offline: nothing here calls Roboflow.
 
 import 'dart:convert';
 import 'dart:io';
@@ -70,15 +68,10 @@ Map<String, dynamic> fixture(String name) => jsonDecode(
         File('test/fixtures/roboflow_aedifica13/$name.json').readAsStringSync())
     as Map<String, dynamic>;
 
-/// [fixture] with only resolved_model.model_id replaced by /14's alias: a
-/// real response shape under the same taxonomy, not a real /14 response.
-Map<String, dynamic> fixtureAs14(String name) {
-  final response = fixture(name);
-  final resolved = response['resolved_model'] as Map;
-  expect(resolved['model_id'], previousAlias);
-  resolved['model_id'] = servedAlias;
-  return response;
-}
+/// One real aedifica/14 response, exactly as saved.
+Map<String, dynamic> fixture14(String name) => jsonDecode(
+        File('test/fixtures/roboflow_aedifica14/$name.json').readAsStringSync())
+    as Map<String, dynamic>;
 
 Map<String, dynamic> prediction(Map<String, dynamic> overrides) => {
       'x': 10,
@@ -338,93 +331,105 @@ void main() {
               'proviene del modelo $previousAlias; solo se pueden guardar '
               'resultados de aedifica/14'),
         );
+        // The refused JSON is not modified by the attempt.
+        expect(response, fixture(name));
       });
     }
+  });
 
-    for (final (name, classId, part, confidence, box) in [
-      (
-        'IMG_0877_3001',
-        1,
-        '3001',
-        0.9462851881980896,
-        [1741.0, 2166.0, 620.0, 348.0]
-      ),
-      (
-        'IMG_0885_3003',
-        0,
-        '3003',
-        0.9026668667793274,
-        [1565.5, 1686.5, 345.0, 299.0]
-      ),
-      (
-        'IMG_0893_3040',
-        2,
-        '3040',
-        0.9343965649604797,
-        [1509.0, 2022.5, 352.0, 177.0]
-      ),
-    ]) {
-      test('$name with the /14 alias: one $classId/"$part" box, kept exactly',
-          () {
-        final response = fixtureAs14(name);
+  group('real aedifica/14 responses', () {
+    const names = [
+      'IMG_0906_empty',
+      'IMG_0885_3003',
+      'val_3040_61_three_classes',
+    ];
+
+    for (final name in names) {
+      test('$name comes from the exact served alias and is accepted', () {
+        final response = fixture14(name);
+        expect((response['resolved_model'] as Map)['model_id'], servedAlias);
         final result = parseDetectorResponse(response);
-
         expect(result.modelId, 'aedifica/14');
-        expect([result.imageWidth, result.imageHeight], [3024, 4032]);
-        expect(result.predictions, hasLength(1));
-        final p = result.predictions.single;
-        expect(
-            [p.classId, p.rawClass, p.confidence], [classId, part, confidence]);
-        expect(p.bboxX, box[0] / 3024);
-        expect(p.bboxY, box[1] / 4032);
-        expect(p.bboxWidth, box[2] / 3024);
-        expect(p.bboxHeight, box[3] / 4032);
         // The received JSON is left as it was.
-        expect(response, fixtureAs14(name));
-        expect(countDetectedClasses(response), {part: 1});
+        expect(response, fixture14(name));
+        // Every box is kept, normalized by the response's own image size.
+        final raw = response['predictions'] as List;
+        expect(result.predictions, hasLength(raw.length));
+        for (var i = 0; i < raw.length; i++) {
+          final r = raw[i] as Map;
+          final p = result.predictions[i];
+          expect([p.classId, p.rawClass, p.confidence],
+              [r['class_id'], r['class'], r['confidence']]);
+          expect(p.bboxX, (r['x'] as num) / result.imageWidth);
+          expect(p.bboxY, (r['y'] as num) / result.imageHeight);
+          expect(p.bboxWidth, (r['width'] as num) / result.imageWidth);
+          expect(p.bboxHeight, (r['height'] as num) / result.imageHeight);
+        }
       });
     }
 
     test('an empty real response is valid and counts nothing', () {
-      final response = fixtureAs14('IMG_0906_empty');
+      final response = fixture14('IMG_0906_empty');
       final result = parseDetectorResponse(response);
-      expect(result.modelId, 'aedifica/14');
+      expect([result.imageWidth, result.imageHeight], [3024, 4032]);
       expect(result.predictions, isEmpty);
       expect(countDetectedClasses(response), isEmpty);
     });
 
-    test(
-        'an unsupported piece reported as 3003 is kept and counted, not '
-        'rejected (no Unknown rejection exists)', () {
-      // IMG_0902 is a 4032 plate; the detector calls it 3003 at 0.89. The
-      // response is valid, so it reaches review; no threshold hides it.
-      final response = fixtureAs14('IMG_0902_unknown_as_3003');
-      final result = parseDetectorResponse(response);
-      expect(
-        [
-          for (final p in result.predictions) [p.classId, p.rawClass]
-        ],
-        [
-          [0, '3003'],
-        ],
-      );
+    test('IMG_0885: one 0/"3003" box, kept exactly as returned', () {
+      final response = fixture14('IMG_0885_3003');
+      final p = parseDetectorResponse(response).predictions.single;
+      expect([p.classId, p.rawClass, p.confidence],
+          [0, '3003', 0.8845643997192383]);
+      expect(p.bboxX, 1587.5 / 3024);
+      expect(p.bboxY, 1690.0 / 4032);
+      expect(p.bboxWidth, 299.0 / 3024);
+      expect(p.bboxHeight, 306.0 / 4032);
       expect(countDetectedClasses(response), {'3003': 1});
     });
 
-    test('a real response with another model id is refused', () {
-      final response = fixture('IMG_0877_3001');
-      (response['resolved_model'] as Map)['model_id'] =
-          'jdelvallegalileo/aedifica-12-yolov11m-t1';
+    test('3040_61: 18 boxes over the three classes, landscape image', () {
+      final response = fixture14('val_3040_61_three_classes');
+      final result = parseDetectorResponse(response);
+      expect([result.imageWidth, result.imageHeight], [4032, 3024]);
+      expect(result.predictions, hasLength(18));
       expect(
-        () => parseDetectorResponse(response),
-        throwsDetectorError('solo se pueden guardar'),
+        {for (final p in result.predictions) '${p.classId}/${p.rawClass}'},
+        {'0/3003', '1/3001', '2/3040'},
       );
+      final first = result.predictions.first;
+      expect([first.classId, first.rawClass, first.confidence],
+          [2, '3040', 0.9499102234840393]);
+      expect(first.bboxX, 2146.0 / 4032);
+      expect(first.bboxY, 1976.5 / 3024);
+      expect(countDetectedClasses(response), {'3003': 6, '3001': 6, '3040': 6});
+      // Each box goes to create_scan with exactly the seven fields.
+      for (final p in result.predictions) {
+        expect(p.toRpcJson().keys, hasLength(7));
+      }
     });
 
-    test('a real response with an inconsistent class_id/label pair is refused',
-        () {
-      final response = fixtureAs14('IMG_0893_3040');
-      ((response['predictions'] as List).single as Map)['class_id'] = 15;
+    test('a real /14 response under any other alias is refused', () {
+      for (final other in [
+        previousAlias,
+        'aedifica/14',
+        'jdelvallegalileo/aedifica-12-yolov11m-t1'
+      ]) {
+        final response = fixture14('IMG_0885_3003');
+        (response['resolved_model'] as Map)['model_id'] = other;
+        expect(
+          () => parseDetectorResponse(response),
+          throwsDetectorError('solo se pueden guardar'),
+          reason: other,
+        );
+      }
+    });
+
+    test(
+        'a real /14 response with an inconsistent class_id/label pair is '
+        'refused', () {
+      final response = fixture14('val_3040_61_three_classes');
+      ((response['predictions'] as List).first as Map)['class_id'] = 15;
       expect(
         () => parseDetectorResponse(response),
         throwsDetectorError('no pertenece a aedifica/14'),

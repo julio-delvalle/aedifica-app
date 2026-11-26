@@ -1,0 +1,1 @@
+{"inference_id":"82ffd3de-f350-4b43-815e-97f67d205984","time":0.0904809096828103,"resolved_model":{"model_id":"jdelvallegalileo/aedifica-14-yolo26l-t1","model_package_id":"b52f1abcfce2895b9ec8b010689e3317","backend":"onnx","quantization":"fp32"},"image":{"width":3024,"height":4032},"predictions":[]}

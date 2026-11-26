@@ -20,7 +20,7 @@ final jpegBytes = Uint8List.fromList(
     [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x0D, 0x0A, 0x2D, 0x2D, 0xFF, 0xD9]);
 
 String fixtureText(String name) =>
-    File('test/fixtures/roboflow_aedifica13/$name.json').readAsStringSync();
+    File('test/fixtures/roboflow_aedifica14/$name.json').readAsStringSync();
 
 Matcher throwsRequestFailure(DetectorRequestFailure failure, {int? status}) =>
     throwsA(isA<DetectorRequestException>()
@@ -95,14 +95,14 @@ void main() {
       late http.Request sent;
       final client = MockClient((request) async {
         sent = request;
-        return http.Response(fixtureText('IMG_0893_3040'), 200,
+        return http.Response(fixtureText('val_3040_61_three_classes'), 200,
             headers: {'content-type': 'application/json'});
       });
 
       final json = await requestDetection(
           client: client, apiKey: testKey, imageBytes: jpegBytes);
 
-      expect(json, jsonDecode(fixtureText('IMG_0893_3040')));
+      expect(json, jsonDecode(fixtureText('val_3040_61_three_classes')));
       expect(sent.url, detectorRequestUri());
       expect(sent.headers['Authorization'], 'Bearer $testKey');
       // The image bytes reach the wire unchanged, as one contiguous run.
