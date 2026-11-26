@@ -20,6 +20,7 @@ class ScanReviewPage extends StatefulWidget {
     this.inventoryRepository,
     this.authUserSource,
     this.imageSizeResolver = resolveDecodedImageSize,
+    this.partImageBuilder = catalogPartImage,
   }) : assert(draft != null || scanId != null);
 
   /// A new, unsaved result: it is saved when the page opens.
@@ -33,6 +34,9 @@ class ScanReviewPage extends StatefulWidget {
   final InventoryRepository? inventoryRepository;
   final AuthUserSource? authUserSource;
   final ImageSizeResolver imageSizeResolver;
+
+  /// Part photos in the correction picker.
+  final PartImageBuilder partImageBuilder;
 
   @override
   State<ScanReviewPage> createState() => _ScanReviewPageState();
@@ -448,6 +452,7 @@ class _ScanReviewPageState extends State<ScanReviewPage> {
         builder: (context) => PartPickerPage(
           repository: widget.inventoryRepository ?? InventoryRepository(),
           title: 'Corregir detección',
+          partImageBuilder: widget.partImageBuilder,
         ),
       ),
     );

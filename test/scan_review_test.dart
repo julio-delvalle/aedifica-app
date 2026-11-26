@@ -27,6 +27,13 @@ import 'support/scan_fakes.dart';
 const userA = 'user-a';
 const userB = 'user-b';
 
+/// The catalog the correction picker lists in these tests.
+const testCatalog = [
+  CatalogPart(partNumber: '3001', name: 'Brick 2 x 4', imagePath: null),
+  CatalogPart(partNumber: '3003', name: 'Brick 2 x 2', imagePath: null),
+  CatalogPart(partNumber: '3023', name: 'Plate 1 x 2', imagePath: null),
+];
+
 const sixPredictions = [
   DetectorPrediction(
       classId: 0,
@@ -189,6 +196,11 @@ Future<void> pumpReview(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
+  final reviewInventory = inventory ?? FakeInventoryRepository();
+  if (reviewInventory is FakeInventoryRepository &&
+      reviewInventory.catalog.isEmpty) {
+    reviewInventory.catalog = testCatalog;
+  }
   navigatorKey = GlobalKey<NavigatorState>();
   await tester.pumpWidget(MaterialApp(
     navigatorKey: navigatorKey,
@@ -199,9 +211,10 @@ Future<void> pumpReview(
       draft: draft,
       scanId: scanId,
       scanRepository: repository,
-      inventoryRepository: inventory ?? FakeInventoryRepository(),
+      inventoryRepository: reviewInventory,
       authUserSource: auth,
       imageSizeResolver: sizeResolver,
+      partImageBuilder: (context, imagePath) => const SizedBox.shrink(),
     ),
   ));
   if (settle) {
@@ -374,12 +387,9 @@ void main() {
       await tester.tap(cardButton('det-4', 'Corregir'));
       await tester.pumpAndSettle();
       expect(find.text('Corregir detección'), findsOneWidget);
+      // The picker lists the catalog it read once; typing filters it.
+      expect(inventory.catalogCalls, 1);
       await tester.enterText(find.byType(TextField), '3023');
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(inventory.searches, ['3023']);
-      inventory.pendingSearches.single.complete(const [
-        CatalogPart(partNumber: '3023', name: 'Plate 1 x 2', imagePath: null),
-      ]);
       await tester.pump();
       await tester.tap(find.text('Pieza 3023'));
       await tester.pumpAndSettle();
@@ -745,10 +755,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Corregir detección'), findsOneWidget);
       await tester.enterText(find.byType(TextField), '3023');
-      await tester.pump(const Duration(milliseconds: 300));
-      inventory.pendingSearches.single.complete(const [
-        CatalogPart(partNumber: '3023', name: 'Plate 1 x 2', imagePath: null),
-      ]);
       await tester.pump();
       await tester.tap(find.text('Pieza 3023'));
       await tester.pumpAndSettle();
@@ -1397,10 +1403,6 @@ void main() {
       await tester.tap(cardButton('det-4', 'Corregir'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '3023');
-      await tester.pump(const Duration(milliseconds: 300));
-      inventory.pendingSearches.single.complete(const [
-        CatalogPart(partNumber: '3023', name: 'Plate 1 x 2', imagePath: null),
-      ]);
       await tester.pump();
       await tester.tap(find.text('Pieza 3023'));
       await tester.pumpAndSettle();

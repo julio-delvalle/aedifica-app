@@ -79,6 +79,17 @@ class FakeInventoryRepository implements InventoryRepository {
     return completer.future;
   }
 
+  /// What listCatalogParts answers, unless [catalogHandler] is set.
+  List<CatalogPart> catalog = const [];
+  int catalogCalls = 0;
+  Future<List<CatalogPart>> Function()? catalogHandler;
+
+  @override
+  Future<List<CatalogPart>> listCatalogParts() {
+    catalogCalls++;
+    return catalogHandler?.call() ?? Future.value(catalog);
+  }
+
   @override
   Future<int?> adjustInventory(String partNumber, int quantityChange) {
     adjustments.add(AdjustCall(partNumber, quantityChange));

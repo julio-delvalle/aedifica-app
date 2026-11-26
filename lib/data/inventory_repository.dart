@@ -227,6 +227,9 @@ class InventoryRepository {
 
   static const int searchLimit = 20;
 
+  /// Most parts [listCatalogParts] reads; far above the catalog's size.
+  static const int catalogLimit = 1000;
+
   /// Largest delta public.adjust_inventory's integer parameter accepts.
   static const int maxQuantityChange = 2147483647;
 
@@ -429,6 +432,17 @@ class InventoryRepository {
         .ilike('part_number', pattern)
         .order('part_number', ascending: true)
         .limit(searchLimit);
+    return rows.map(CatalogPart.fromRow).toList();
+  }
+
+  /// Every catalog part (public.parts), ordered by part_number, up to
+  /// [catalogLimit]. The correction picker lists and filters these locally.
+  Future<List<CatalogPart>> listCatalogParts() async {
+    final rows = await _client
+        .from('parts')
+        .select('part_number, name, image_path')
+        .order('part_number', ascending: true)
+        .limit(catalogLimit);
     return rows.map(CatalogPart.fromRow).toList();
   }
 
