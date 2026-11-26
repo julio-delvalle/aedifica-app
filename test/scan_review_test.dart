@@ -666,6 +666,40 @@ void main() {
       expect(actual.height, closeTo(expected.height, 0.01));
     });
 
+    testWidgets('labels are small and see-through; a tap opens the zoom view',
+        (tester) async {
+      final repository = FakeScanRepository();
+      await pumpReview(tester,
+          draft:
+              draftFor(image: MemoryImage(Uint8List.fromList(kTransparentPng))),
+          repository: repository,
+          auth: FakeAuthUserSource(userA));
+
+      final labelFinder = find.byKey(const ValueKey('scan-label-1'));
+      final text = tester.widget<Text>(
+          find.descendant(of: labelFinder, matching: find.byType(Text)));
+      expect(text.style?.fontSize, 6);
+      final background = tester.widget<Container>(
+          find.descendant(of: labelFinder, matching: find.byType(Container)));
+      expect(background.color!.a, lessThan(1));
+      expect(find.text('Toca la foto para ampliarla.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('scan-photo')));
+      await tester.pumpAndSettle();
+      expect(find.text('Foto del escaneo'), findsOneWidget);
+      expect(find.byKey(const ValueKey('scan-photo-zoom')), findsOneWidget);
+      // The same numbered boxes, and no nested zoom.
+      for (var i = 1; i <= 6; i++) {
+        expect(find.byKey(ValueKey('scan-box-$i')), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('scan-photo')), findsNothing);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Foto del escaneo'), findsNothing);
+      expect(find.byKey(const ValueKey('scan-box-1')), findsOneWidget);
+    });
+
     testWidgets('a photo that does not match is shown without boxes',
         (tester) async {
       final repository = FakeScanRepository();

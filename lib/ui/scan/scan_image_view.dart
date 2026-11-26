@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:camera_test_app/data/scan_repository.dart';
+import 'package:camera_test_app/ui/theme/graphite_theme.dart';
 import 'package:flutter/material.dart';
 
 /// Reads the decoded size of [provider] (after the platform decoder applied
@@ -66,6 +67,7 @@ class ScanImageView extends StatefulWidget {
     required this.detections,
     this.sizeResolver = resolveDecodedImageSize,
     this.maxHeight = 360,
+    this.zoomable = true,
   });
 
   final ImageProvider image;
@@ -74,6 +76,10 @@ class ScanImageView extends StatefulWidget {
   final List<ScanDetection> detections;
   final ImageSizeResolver sizeResolver;
   final double maxHeight;
+
+  /// Whether a tap opens the photo full screen with pinch-to-zoom (off in
+  /// that full-screen copy itself).
+  final bool zoomable;
 
   @override
   State<ScanImageView> createState() => _ScanImageViewState();
@@ -116,6 +122,12 @@ class _ScanImageViewState extends State<ScanImageView> {
         size.height == widget.analyzedHeight;
   }
 
+  void _openZoom(BuildContext context) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (context) => _ScanPhotoZoomPage(view: widget),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final analyzed = Size(
@@ -124,88 +136,115 @@ class _ScanImageViewState extends State<ScanImageView> {
     );
     final aligned = _aligned;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: widget.maxHeight),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final container = Size(
-                constraints.maxWidth,
-                constraints.maxHeight.isFinite
-                    ? constraints.maxHeight
-                    : widget.maxHeight,
-              );
-              final imageRect = containedImageRect(analyzed, container);
-              final boxes = [
-                for (final detection in widget.detections)
-                  detectionRect(detection, imageRect),
-              ];
-              final labels = [
-                for (var i = 0; i < widget.detections.length; i++)
-                  detectionBoxLabel(i + 1, widget.detections[i]),
-              ];
-              final textScaler = MediaQuery.textScalerOf(context)
-                  .clamp(maxScaleFactor: _labelMaxTextScale);
-              // Measured and painted with the same resolved style.
-              final labelStyle =
-                  DefaultTextStyle.of(context).style.merge(_labelStyle);
-              final labelOrigins = aligned
-                  ? layoutDetectionLabels(
-                      boxes: boxes,
-                      labelSizes: [
-                        for (final label in labels)
-                          _measureLabel(label, labelStyle, textScaler),
-                      ],
-                      bounds: imageRect,
-                    )
-                  : const <Offset>[];
-              return SizedBox(
-                width: container.width,
-                height: container.height,
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Image(
-                        image: widget.image,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Center(child: Icon(Icons.broken_image)),
+    final photo = ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: widget.maxHeight),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final container = Size(
+            constraints.maxWidth,
+            constraints.maxHeight.isFinite
+                ? constraints.maxHeight
+                : widget.maxHeight,
+          );
+          final imageRect = containedImageRect(analyzed, container);
+          final boxes = [
+            for (final detection in widget.detections)
+              detectionRect(detection, imageRect),
+          ];
+          final labels = [
+            for (var i = 0; i < widget.detections.length; i++)
+              detectionBoxLabel(i + 1, widget.detections[i]),
+          ];
+          final textScaler = MediaQuery.textScalerOf(context)
+              .clamp(maxScaleFactor: _labelMaxTextScale);
+          // Measured and painted with the same resolved style.
+          final labelStyle =
+              DefaultTextStyle.of(context).style.merge(_labelStyle);
+          final labelOrigins = aligned
+              ? layoutDetectionLabels(
+                  boxes: boxes,
+                  labelSizes: [
+                    for (final label in labels)
+                      _measureLabel(label, labelStyle, textScaler),
+                  ],
+                  bounds: imageRect,
+                )
+              : const <Offset>[];
+          return SizedBox(
+            width: container.width,
+            height: container.height,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Image(
+                    image: widget.image,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) =>
+                        const Center(child: Icon(Icons.broken_image)),
+                  ),
+                ),
+                if (aligned) ...[
+                  for (var i = 0; i < widget.detections.length; i++)
+                    Positioned.fromRect(
+                      rect: boxes[i],
+                      child: _DetectionBox(
+                        key: ValueKey('scan-box-${i + 1}'),
+                        color: reviewStatusColor(
+                            context, widget.detections[i].reviewStatus),
                       ),
                     ),
-                    if (aligned) ...[
-                      for (var i = 0; i < widget.detections.length; i++)
-                        Positioned.fromRect(
-                          rect: boxes[i],
-                          child: _DetectionBox(
-                            key: ValueKey('scan-box-${i + 1}'),
-                            color: reviewStatusColor(
-                                context, widget.detections[i].reviewStatus),
-                          ),
-                        ),
-                      // Labels are sized by their text, not by the box, and
-                      // painted after every box so no border crosses them.
-                      for (var i = 0; i < widget.detections.length; i++)
-                        Positioned(
-                          left: labelOrigins[i].dx,
-                          top: labelOrigins[i].dy,
-                          child: _DetectionLabel(
-                            key: ValueKey('scan-label-${i + 1}'),
-                            label: labels[i],
-                            color: reviewStatusColor(
-                                context, widget.detections[i].reviewStatus),
-                            style: labelStyle,
-                            textScaler: textScaler,
-                          ),
-                        ),
-                    ],
-                  ],
-                ),
-              );
-            },
+                  // Labels are sized by their text, not by the box, and
+                  // painted after every box so no border crosses them.
+                  for (var i = 0; i < widget.detections.length; i++)
+                    Positioned(
+                      left: labelOrigins[i].dx,
+                      top: labelOrigins[i].dy,
+                      child: _DetectionLabel(
+                        key: ValueKey('scan-label-${i + 1}'),
+                        label: labels[i],
+                        color: reviewStatusColor(
+                            context, widget.detections[i].reviewStatus),
+                        style: labelStyle,
+                        textScaler: textScaler,
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.zoomable) ...[
+          GestureDetector(
+            key: const ValueKey('scan-photo'),
+            onTap: () => _openZoom(context),
+            child: photo,
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              children: [
+                Icon(Icons.zoom_in,
+                    size: 16, color: GraphiteColors.of(context).textSecondary),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'Toca la foto para ampliarla.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: GraphiteColors.of(context).textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ] else
+          photo,
         if (_resolved && !aligned)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -225,10 +264,13 @@ class _ScanImageViewState extends State<ScanImageView> {
   }
 }
 
-const double _labelFontSize = 11;
+// Small and see-through so the pieces stay visible; the full-screen view
+// zooms labels together with the photo.
+const double _labelFontSize = 6;
+const double _labelOpacity = 0.65;
 const double _labelMaxTextScale = 1.3;
 const EdgeInsets _labelPadding =
-    EdgeInsets.symmetric(horizontal: 3, vertical: 1);
+    EdgeInsets.symmetric(horizontal: 2, vertical: 0.5);
 const TextStyle _labelStyle = TextStyle(
   color: Colors.white,
   fontSize: _labelFontSize,
@@ -312,7 +354,7 @@ class _DetectionBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: BoxDecoration(border: Border.all(color: color, width: 2)),
+      decoration: BoxDecoration(border: Border.all(color: color, width: 1.5)),
     );
   }
 }
@@ -336,7 +378,7 @@ class _DetectionLabel extends StatelessWidget {
     return Tooltip(
       message: label,
       child: Container(
-        color: color,
+        color: color.withValues(alpha: _labelOpacity),
         padding: _labelPadding,
         child: Text(
           label,
@@ -344,6 +386,43 @@ class _DetectionLabel extends StatelessWidget {
           softWrap: false,
           textScaler: textScaler,
           style: style,
+        ),
+      ),
+    );
+  }
+}
+
+/// The same photo and boxes full screen, with pinch-to-zoom and panning.
+class _ScanPhotoZoomPage extends StatelessWidget {
+  const _ScanPhotoZoomPage({required this.view});
+
+  final ScanImageView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = GraphiteColors.of(context);
+    return Scaffold(
+      backgroundColor: g.imageBackground,
+      appBar: AppBar(title: const Text('Foto del escaneo')),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => InteractiveViewer(
+            key: const ValueKey('scan-photo-zoom'),
+            minScale: 1,
+            maxScale: 8,
+            child: Center(
+              child: ScanImageView(
+                image: view.image,
+                analyzedWidth: view.analyzedWidth,
+                analyzedHeight: view.analyzedHeight,
+                detections: view.detections,
+                sizeResolver: view.sizeResolver,
+                // Leaves room for the mismatch note, if any.
+                maxHeight: math.max(0, constraints.maxHeight - 72),
+                zoomable: false,
+              ),
+            ),
+          ),
         ),
       ),
     );
