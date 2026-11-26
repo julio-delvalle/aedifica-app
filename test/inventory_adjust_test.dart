@@ -83,16 +83,13 @@ Future<void> openAdjustFromInventory(
   await tester.pumpAndSettle();
 }
 
+/// Filters the listed catalog by [query] and picks [pickPartNumber].
 Future<void> searchAndPick(
   WidgetTester tester,
-  FakeInventoryRepository repository,
   String query,
-  List<CatalogPart> results,
   String pickPartNumber,
 ) async {
   await tester.enterText(find.byType(TextField), query);
-  await tester.pump(const Duration(milliseconds: 300));
-  repository.pendingSearches.last.complete(results);
   await tester.pump();
   await tester.tap(find.text('Pieza $pickPartNumber'));
   await tester.pump();
@@ -162,18 +159,16 @@ http.Response jsonResponse(
 
 void main() {
   group('Adjustment flow', () {
-    testWidgets('searches the catalog, adds units and re-reads the inventory',
+    testWidgets('lists the catalog, adds units and re-reads the inventory',
         (tester) async {
-      final repository = FakeInventoryRepository();
+      final repository = FakeInventoryRepository()
+        ..catalog = const [catalogBrick2x4, catalogPlate1x2];
       await openAdjustFromInventory(tester, repository);
 
+      // The whole catalog is listed before typing, read once.
+      expect(repository.catalogCalls, 1);
+      expect(repository.searches, isEmpty);
       await tester.enterText(find.byType(TextField), '30');
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(repository.searches, ['30']);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-
-      repository.pendingSearches.single
-          .complete([catalogBrick2x4, catalogPlate1x2]);
       await tester.pump();
       expect(find.text('Pieza 3001'), findsOneWidget);
       expect(find.text('Tienes 12'), findsOneWidget);
@@ -609,51 +604,59 @@ void main() {
       expect(repository.adjustments, hasLength(1));
     });
 
-    testWidgets('says when no catalog part matches and retries a failed search',
+    testWidgets('says when no catalog part matches and retries a failed load',
         (tester) async {
-      final repository = FakeInventoryRepository();
+      var attempts = 0;
+      final repository = FakeInventoryRepository()
+        ..catalogHandler = () async {
+          attempts++;
+          if (attempts == 1) throw Exception('offline');
+          return const [catalogBrick2x4, catalogPlate1x2];
+        };
       await openAdjustFromInventory(tester, repository);
 
+      expect(
+          find.textContaining('No se pudo cargar el catálogo'), findsOneWidget);
+      expect(find.textContaining('offline'), findsNothing);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Reintentar'));
+      await tester.pumpAndSettle();
+      expect(attempts, 2);
+      expect(find.text('Pieza 3001'), findsOneWidget);
+      expect(find.text('Pieza 3023'), findsOneWidget);
+
       await tester.enterText(find.byType(TextField), '99999');
-      await tester.pump(const Duration(milliseconds: 300));
-      repository.pendingSearches.single.complete(const []);
       await tester.pump();
       expect(find.textContaining('Ninguna pieza del catálogo coincide'),
           findsOneWidget);
       expect(
           find.textContaining('Solo se pueden ajustar piezas'), findsOneWidget);
-
-      await tester.enterText(find.byType(TextField), '3001');
-      await tester.pump(const Duration(milliseconds: 300));
-      repository.pendingSearches.last.completeError(Exception('offline'));
-      await tester.pump();
-      expect(find.textContaining('No se pudo buscar'), findsOneWidget);
-      expect(find.textContaining('offline'), findsNothing);
-
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Reintentar'));
-      await tester.pump();
-      expect(repository.searches, ['99999', '3001', '3001']);
-      repository.pendingSearches.last.complete([catalogBrick2x4]);
-      await tester.pump();
-      expect(find.text('Pieza 3001'), findsOneWidget);
+      expect(repository.searches, isEmpty);
     });
 
-    testWidgets('only the latest search result is shown', (tester) async {
-      final repository = FakeInventoryRepository();
+    testWidgets('filters by name or number; clearing lists everything again',
+        (tester) async {
+      final repository = FakeInventoryRepository()
+        ..catalog = const [catalogBrick2x4, catalogPlate1x2];
       await openAdjustFromInventory(tester, repository);
 
-      await tester.enterText(find.byType(TextField), '30');
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.enterText(find.byType(TextField), '302');
-      await tester.pump(const Duration(milliseconds: 300));
-
-      repository.pendingSearches[1].complete([catalogPlate1x2]);
+      await tester.enterText(find.byType(TextField), 'brick');
       await tester.pump();
-      repository.pendingSearches[0].complete([catalogBrick2x4]);
-      await tester.pump();
+      expect(find.text('Pieza 3001'), findsOneWidget);
+      expect(find.text('Pieza 3023'), findsNothing);
 
+      await tester.enterText(find.byType(TextField), 'Plate 1x2');
+      await tester.pump();
       expect(find.text('Pieza 3023'), findsOneWidget);
       expect(find.text('Pieza 3001'), findsNothing);
+
+      await tester.tap(find.byTooltip('Borrar búsqueda'));
+      await tester.pump();
+      expect(find.text('Pieza 3001'), findsOneWidget);
+      expect(find.text('Pieza 3023'), findsOneWidget);
+
+      await searchAndPick(tester, '3023', '3023');
+      expect(find.text('Pieza 3023 · Tienes 0'), findsOneWidget);
+      expect(repository.catalogCalls, 1);
     });
 
     testWidgets('without a session invites the user to sign in',
@@ -704,7 +707,7 @@ void main() {
       auth.emit('u2');
       await tester.pump();
       expect(find.byType(TextField), findsOneWidget);
-      expect(find.text('Número de pieza'), findsOneWidget);
+      expect(find.text('Buscar pieza'), findsOneWidget);
       expect(repository.adjustments, isEmpty);
     });
   });

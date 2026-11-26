@@ -28,6 +28,33 @@ class InventoryItem {
 }
 
 /// A part from public.parts that can be picked for a manual adjustment.
+/// The parts of [parts] whose number or name contains [query], ignoring
+/// case and spaces ("brick 2x4" finds "Brick 2 x 4"). An exact part number
+/// comes first, then numbers that start with the query, then the rest, each
+/// group in catalog order. A blank query keeps every part.
+List<CatalogPart> filterCatalogParts(List<CatalogPart> parts, String query) {
+  String normalize(String text) =>
+      text.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+  final q = normalize(query);
+  if (q.isEmpty) return parts;
+
+  final exact = <CatalogPart>[];
+  final prefix = <CatalogPart>[];
+  final rest = <CatalogPart>[];
+  for (final part in parts) {
+    final number = normalize(part.partNumber);
+    final name = normalize(part.name ?? '');
+    if (number == q) {
+      exact.add(part);
+    } else if (number.startsWith(q)) {
+      prefix.add(part);
+    } else if (number.contains(q) || name.contains(q)) {
+      rest.add(part);
+    }
+  }
+  return [...exact, ...prefix, ...rest];
+}
+
 class CatalogPart {
   final String partNumber;
   final String? name;

@@ -6,7 +6,8 @@ import 'package:camera_test_app/ui/inventory/inventory_page.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Manual inventory correction: find a catalog part by part_number, choose
+/// Manual inventory correction: pick a catalog part (the whole catalog is
+/// listed with photos and filtered by number or name), choose
 /// how many units to add or remove, review, and send it through
 /// public.adjust_inventory. Pops with an [InventoryAdjustmentResult] once the
 /// server confirms the change.
@@ -126,12 +127,21 @@ class _InventoryAdjustPageState extends State<InventoryAdjustPage> {
           padding: const EdgeInsets.all(16.0),
           child: TextField(
             controller: _searchController,
-            autofocus: widget.initialPart == null,
-            decoration: const InputDecoration(
-              labelText: 'Número de pieza',
-              hintText: 'Por ejemplo, 3001',
-              prefixIcon: Icon(Icons.search),
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: 'Buscar pieza',
+              hintText: 'Número o nombre, por ejemplo 3001 o Brick',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _controller.query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Borrar búsqueda',
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchController.clear();
+                        _controller.updateQuery('');
+                      },
+                    ),
+              border: const OutlineInputBorder(),
             ),
             textInputAction: TextInputAction.search,
             onChanged: _controller.updateQuery,
@@ -145,21 +155,20 @@ class _InventoryAdjustPageState extends State<InventoryAdjustPage> {
   Widget _buildSearchResults(BuildContext context) {
     switch (_controller.searchStatus) {
       case PartSearchStatus.idle:
-        return _buildHint(
-          'Busca una pieza del catálogo por su número para agregar o quitar '
-          'unidades.',
-        );
       case PartSearchStatus.loading:
         return const Center(child: CircularProgressIndicator());
       case PartSearchStatus.error:
         return _buildHint(
-          'No se pudo buscar en el catálogo. Revisa tu conexión.',
+          'No se pudo cargar el catálogo. Revisa tu conexión.',
           action: ElevatedButton(
             onPressed: _controller.retrySearch,
             child: const Text('Reintentar'),
           ),
         );
       case PartSearchStatus.ready:
+        if (_controller.catalogIsEmpty) {
+          return _buildHint('El catálogo no tiene piezas.');
+        }
         final results = _controller.results;
         if (results.isEmpty) {
           return _buildHint(
@@ -168,13 +177,20 @@ class _InventoryAdjustPageState extends State<InventoryAdjustPage> {
             'que ya existen en el catálogo.',
           );
         }
+        final truncated = _controller.catalogTruncated;
         return ListView.separated(
-          itemCount: results.length,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          itemCount: results.length + (truncated ? 1 : 0),
           separatorBuilder: (context, index) => const Divider(height: 1),
           itemBuilder: (context, index) {
+            if (index == results.length) {
+              return _buildHint('Se muestran las primeras '
+                  '${InventoryRepository.catalogLimit} piezas del catálogo.');
+            }
             final part = results[index];
             final held = _controller.heldQuantityOf(part.partNumber);
             return ListTile(
+              key: ValueKey('catalog-part-${part.partNumber}'),
               leading: SizedBox(
                 width: 48,
                 height: 48,

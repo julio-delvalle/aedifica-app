@@ -35,7 +35,6 @@ class InventoryAdjustController extends ChangeNotifier {
     required AuthUserSource authUserSource,
     CatalogPart? initialPart,
     Map<String, int>? currentQuantities,
-    this.searchDebounce = const Duration(milliseconds: 300),
   })  : _repository = repository,
         _authUserSource = authUserSource,
         _selectedPart = initialPart,
@@ -43,7 +42,6 @@ class InventoryAdjustController extends ChangeNotifier {
 
   final InventoryRepository _repository;
   final AuthUserSource _authUserSource;
-  final Duration searchDebounce;
 
   /// Balances from the last successful inventory load, or null if unknown.
   /// Parts missing from a known map are held 0 times.
@@ -53,11 +51,11 @@ class InventoryAdjustController extends ChangeNotifier {
   String? _userId;
   bool _disposed = false;
 
-  Timer? _searchTimer;
-  int _searchId = 0;
+  // The whole catalog, read once and filtered locally by [_query].
+  int _catalogLoadId = 0;
   String _query = '';
   PartSearchStatus _searchStatus = PartSearchStatus.idle;
-  List<CatalogPart> _results = const [];
+  List<CatalogPart> _catalog = const [];
 
   CatalogPart? _selectedPart;
   AdjustDirection _direction = AdjustDirection.add;
@@ -70,7 +68,20 @@ class InventoryAdjustController extends ChangeNotifier {
   bool get isSignedIn => _userId != null;
   String get query => _query;
   PartSearchStatus get searchStatus => _searchStatus;
-  List<CatalogPart> get results => _results;
+
+  /// Catalog parts matching [query] by number or name (every part when
+  /// the query is blank); empty until the catalog is loaded.
+  List<CatalogPart> get results => _searchStatus == PartSearchStatus.ready
+      ? filterCatalogParts(_catalog, _query)
+      : const [];
+
+  /// Whether the catalog read had no parts at all.
+  bool get catalogIsEmpty =>
+      _searchStatus == PartSearchStatus.ready && _catalog.isEmpty;
+
+  /// Whether the catalog read hit [InventoryRepository.catalogLimit].
+  bool get catalogTruncated =>
+      _catalog.length >= InventoryRepository.catalogLimit;
   CatalogPart? get selectedPart => _selectedPart;
   AdjustDirection get direction => _direction;
   String get amountText => _amountText;
@@ -86,39 +97,30 @@ class InventoryAdjustController extends ChangeNotifier {
     _authSubscription ??= _authUserSource.userIdChanges.listen(_onUserChanged);
     _userId = _authUserSource.currentUserId;
     _notify();
+    if (_userId != null) _loadCatalog();
   }
 
   // Search -----------------------------------------------------------------
 
   void updateQuery(String query) {
     _query = query;
-    _searchTimer?.cancel();
-    _searchId++;
-    if (query.trim().isEmpty) {
-      _results = const [];
-      _searchStatus = PartSearchStatus.idle;
-    } else {
-      _searchStatus = PartSearchStatus.loading;
-      _searchTimer = Timer(searchDebounce, () => _runSearch(query));
-    }
     _notify();
   }
 
-  Future<void> retrySearch() => _runSearch(_query);
+  Future<void> retrySearch() => _loadCatalog();
 
-  Future<void> _runSearch(String query) async {
-    if (query.trim().isEmpty) return;
-    final searchId = ++_searchId;
+  Future<void> _loadCatalog() async {
+    final loadId = ++_catalogLoadId;
     _searchStatus = PartSearchStatus.loading;
     _notify();
     try {
-      final results = await _repository.searchParts(query);
-      if (_disposed || searchId != _searchId) return;
-      _results = List.unmodifiable(results);
+      final parts = await _repository.listCatalogParts();
+      if (_disposed || loadId != _catalogLoadId) return;
+      _catalog = List.unmodifiable(parts);
       _searchStatus = PartSearchStatus.ready;
     } catch (_) {
-      if (_disposed || searchId != _searchId) return;
-      _results = const [];
+      if (_disposed || loadId != _catalogLoadId) return;
+      _catalog = const [];
       _searchStatus = PartSearchStatus.error;
     }
     _notify();
@@ -264,16 +266,16 @@ class InventoryAdjustController extends ChangeNotifier {
     _userId = userId;
     // Everything here described the previous account.
     _currentQuantities = null;
-    _searchTimer?.cancel();
-    _searchId++;
     _query = '';
-    _results = const [];
-    _searchStatus = PartSearchStatus.idle;
     _selectedPart = null;
     _amountText = '';
     _submitFailure = null;
     _lastAttemptUncertain = false;
     _notify();
+    // The catalog is the same for every account; read it if still missing.
+    if (userId != null && _searchStatus != PartSearchStatus.ready) {
+      _loadCatalog();
+    }
   }
 
   void _notify() {
@@ -283,7 +285,6 @@ class InventoryAdjustController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _searchTimer?.cancel();
     _authSubscription?.cancel();
     super.dispose();
   }
