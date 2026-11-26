@@ -6,9 +6,10 @@ import 'dart:typed_data';
 import 'package:camera_test_app/data/detector_prediction.dart';
 import 'package:http/http.dart' as http;
 
-/// Query parameters of the request verified against aedifica/13 (M4,
-/// 2026-10-22). On this serverless API `confidence` is on a 0–1 scale: 0.5 is
-/// a provisional cut-off, not a calibrated threshold or an Unknown rejection.
+/// Query parameters of the request, verified against aedifica/13 (M4,
+/// 2026-10-22) and kept unchanged for aedifica/14. On this serverless API
+/// `confidence` is on a 0–1 scale: 0.5 is a provisional cut-off, not a
+/// calibrated threshold or an Unknown rejection.
 /// `overlap` is the same-class box merge limit. Active learning is disabled so
 /// that user photos are not added to the Roboflow project.
 const Map<String, String> detectorRequestParameters = {

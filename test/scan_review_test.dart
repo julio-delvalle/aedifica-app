@@ -166,7 +166,7 @@ ScanDraft draftFor({
     ownerUserId: owner,
     source: 'camera',
     result: DetectorResult(
-      modelId: 'aedifica/13',
+      modelId: 'aedifica/14',
       imageWidth: 3024,
       imageHeight: 4032,
       predictions: predictions,

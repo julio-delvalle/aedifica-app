@@ -1,4 +1,4 @@
-// Offline tests for the aedifica/13 request (M4): the contract verified on
+// Offline tests for the aedifica/14 request (M4): the contract verified on
 // Roboflow's serverless API, and how HTTP errors, network failures,
 // timeouts and unreadable answers are reported. No real request is made.
 
@@ -29,12 +29,12 @@ Matcher throwsRequestFailure(DetectorRequestFailure failure, {int? status}) =>
 
 void main() {
   group('request contract', () {
-    test('targets aedifica/13 on the serverless API without the key in the URL',
+    test('targets aedifica/14 on the serverless API without the key in the URL',
         () {
       final uri = detectorRequestUri();
       expect(uri.scheme, 'https');
       expect(uri.host, 'serverless.roboflow.com');
-      expect(uri.path, '/aedifica/13');
+      expect(uri.path, '/aedifica/14');
       expect(uri.queryParameters, {
         // 0–1 scale on this API: 0.5, not 50.
         'confidence': '0.5',

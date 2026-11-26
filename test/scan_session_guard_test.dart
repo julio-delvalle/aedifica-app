@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/inventory_fakes.dart';
 
 const result = DetectorResult(
-  modelId: 'aedifica/13',
+  modelId: 'aedifica/14',
   imageWidth: 3024,
   imageHeight: 4032,
   predictions: [
