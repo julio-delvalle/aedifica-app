@@ -33,7 +33,7 @@ class MyApp extends StatelessWidget {
       child: ValueListenableBuilder<ThemeMode>(
         valueListenable: appearance,
         builder: (context, mode, _) => MaterialApp(
-          title: 'aedifica',
+          title: 'Aedifica',
           theme: buildGraphiteTheme(Brightness.light),
           darkTheme: buildGraphiteTheme(Brightness.dark),
           themeMode: mode,
