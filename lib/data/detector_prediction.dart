@@ -62,10 +62,11 @@ class DetectorResponseException implements Exception {
 }
 
 /// Roboflow project and version of the detector the app calls (M4: the
-/// YOLO26l candidate published as aedifica/13). scan_repository looks the
-/// same pair up in public.detector_models.
+/// YOLO26l v14 candidate published as aedifica/14). scan_repository looks the
+/// same pair up in public.detector_models. Scans made with earlier versions
+/// keep their own detector_model_id and are read without this check.
 const String detectorModelName = 'aedifica';
-const String detectorModelVersion = '13';
+const String detectorModelVersion = '14';
 
 /// The only detector whose scans are persisted, by Aedifica's canonical id:
 /// the requested endpoint path and the public.detector_models entry. Its
@@ -76,13 +77,15 @@ const String persistedDetectorModelId =
 
 /// The `resolved_model.model_id` Roboflow returns for requests to
 /// [persistedDetectorModelId]. It is not the same string: Roboflow serves the
-/// weights published as aedifica/13 under this alias, as observed in 30 real
-/// responses (M4, 2026-10-22; package b52f1abcfce2895b9ec8b010689e3317,
-/// onnx/fp32, which is recorded but not required). Compared exactly; any
-/// other value, including the canonical id, is refused until reviewed.
-const String servedDetectorModelId = 'jdelvallegalileo/aedifica-13-yolo26l-t1';
+/// weights published as aedifica/14 under this alias, as observed when the
+/// version was published and evaluated (M4, 2026-11). The model_package_id
+/// is the same one /13 reports, so it does not identify the weights and is
+/// not checked. Compared exactly; any other value, including the canonical
+/// id and /13's alias, is refused until reviewed.
+const String servedDetectorModelId = 'jdelvallegalileo/aedifica-14-yolo26l-t1';
 
-/// The complete class_id -> label taxonomy of aedifica/13; each label is
+/// The complete class_id -> label taxonomy of aedifica/14 (unchanged from
+/// /13); each label is
 /// the catalog part number. Any other pair in a response breaks the contract.
 /// Mirrors the supported rows of public.detector_classes for this model; the
 /// quick scan counts with it without touching the database.

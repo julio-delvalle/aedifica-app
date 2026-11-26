@@ -20,7 +20,7 @@ values
 
 create temp table t_model as
 select id from public.detector_models
-where provider = 'roboflow' and model_name = 'aedifica' and model_version = '13';
+where provider = 'roboflow' and model_name = 'aedifica' and model_version = '14';
 grant select on t_model to authenticated, anon;
 
 create temp table t_before as
@@ -28,7 +28,7 @@ select
     (select count(*) from public.user_inventory) as inventory_rows,
     (select count(*) from public.inventory_transactions) as ledger_rows;
 
--- Six detections: 3003, 3001, 3001, a 3040 unregistered for /13 (15/3040), two mismatches.
+-- Six detections: 3003, 3001, 3001, a 3040 unregistered for /14 (15/3040), two mismatches.
 create temp table t_six (body jsonb);
 insert into t_six values ('[
   {"class_id": 0, "raw_class": "3003", "confidence": 0.9, "bbox_x": 0.1, "bbox_y": 0.1, "bbox_width": 0.1, "bbox_height": 0.1},

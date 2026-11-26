@@ -148,7 +148,7 @@ enum ScanWriteFailure {
   /// No valid session.
   signedOut,
 
-  /// roboflow/aedifica/13 is not registered or not active.
+  /// roboflow/aedifica/14 is not registered or not active.
   modelUnavailable,
 
   /// The server rejected the payload as malformed.

@@ -69,7 +69,7 @@ class PhotoScanPage extends StatefulWidget {
   final CatalogRepository? catalogRepository;
   final AuthUserSource? authUserSource;
 
-  /// Injected in tests; defaults to aedifica/13 on Roboflow.
+  /// Injected in tests; defaults to aedifica/14 on Roboflow.
   final DetectorRequester? detector;
 
   /// Passed to the review; injected in tests.
@@ -139,7 +139,7 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
 
   Future<void> _analyze() => _sendImageOriginal();
 
-  // aedifica/13, the detector of record.
+  // aedifica/14, the detector of record.
   Future<void> _sendImageOriginal() async {
     if (widget.detector == null && AppConfig.roboflowApiKey.isEmpty) {
       _showMessage(
@@ -160,7 +160,7 @@ class _PhotoScanPageState extends State<PhotoScanPage> {
       // Sent as is: no resizing, re-encoding or base64 (multipart body).
       debugPrint('Detector request: ${bytes.length} bytes');
 
-      // aedifica/13 on Roboflow's serverless API. HTTP errors, timeouts and
+      // aedifica/14 on Roboflow's serverless API. HTTP errors, timeouts and
       // unreadable answers throw DetectorRequestException (handled below).
       final responseData = widget.detector != null
           ? await widget.detector!(bytes)

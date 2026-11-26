@@ -18,9 +18,9 @@
 # (a5f2d40, /12 active) with `git show`, a pending /12 scan using class 15,
 # then the REAL migration 10 file, the old scan's review/confirmation/retry,
 # a new /13 scan with 2/3040 and 15/3040, and a second run of migration 10.
-# Phase B (fresh install): current migrations + seed via `supabase db
-# reset`, the current pgTAP suite, replays of migration 10 (and a refused
-# replay of 09), and the guards (extra supported /13 class, another active
+# Phase B (fresh install): migrations, seed and pgTAP files of PIN
+# (1cbea11, where /13 is the newest model) via `supabase db reset`, that
+# pgTAP suite, replays of migration 10 (and a refused replay of 09), and the guards (extra supported /13 class, another active
 # model, partial or absent catalog) for migration 10 and the seed.
 #
 # Every check prints PASS/FAIL; the exit code is the number of failures.
@@ -29,6 +29,11 @@ set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 BASE="${BASE:-a5f2d40561f972338260a62ec06eeab0540251b2}"
+# Phase B uses the migrations, seed and pgTAP files of this commit (the last
+# one where /13 is the newest model), so the script keeps validating 10 after
+# later migrations were added. Migration 12 (aedifica/14) has its own script,
+# m4_detector_v14_transition.sh.
+PIN="${PIN:-1cbea11183dee87e3f9ce8eb1d3c75cbf5a56179}"
 PROJECT_ID="aedifica-m4-sqltest13"
 WORK="${WORK:-$(mktemp -d "${TMPDIR:-/tmp}/aedifica-m4-sqltest13.XXXXXX")}"
 PROJ="$WORK/project"
@@ -351,24 +356,32 @@ select m4test.check('model uuids unchanged',
     and (select id::text from public.detector_models where model_version = '13') = (select value from m4test.saved where key = 'model13'));
 SQL
 
-# --- Phase B: fresh install with the current files ----------------------------
+# --- Phase B: fresh install with the files of $PIN -----------------------------
 
 rm -f "$PROJ"/supabase/migrations/*.sql "$PROJ"/supabase/tests/*.sql
-cp "$REPO"/supabase/migrations/*.sql "$PROJ/supabase/migrations/"
-cp "$SEED" "$PROJ/supabase/seed.sql"
-cp "$REPO"/supabase/tests/*.sql "$PROJ/supabase/tests/"
+for f in $(git -C "$REPO" ls-tree --name-only "$PIN" supabase/migrations/); do
+  git -C "$REPO" show "$PIN:$f" > "$PROJ/$f"
+done
+for f in $(git -C "$REPO" ls-tree --name-only "$PIN" supabase/tests/ | grep '\.sql$'); do
+  git -C "$REPO" show "$PIN:$f" > "$PROJ/$f"
+done
+git -C "$REPO" show "$PIN:supabase/seed.sql" > "$PROJ/supabase/seed.sql"
+SEED="$PROJ/supabase/seed.sql"
+MIG10="$PROJ/supabase/migrations/$(basename "$MIG10")"
 MIG09="$PROJ/supabase/migrations/20261017120000_09_register_aedifica_12_detector.sql"
+[ -e "$PROJ/supabase/migrations/20261125120000_12_register_aedifica_14_detector.sql" ] \
+  && die "$PIN unexpectedly contains migration 12"
 
 out="$(supabase db reset --local --workdir "$PROJ" 2>&1)"; rc=$?
 printf '\n--- db reset (exit %s)\n%s\n' "$rc" "$out" >> "$LOG"
-[ $rc -eq 0 ] && record PASS "B0 db reset: migrations 01-10 + current seed" \
+[ $rc -eq 0 ] && record PASS "B0 db reset: migrations of $PIN + its seed" \
               || { record FAIL "B0 db reset failed (exit $rc)"; exit "$FAIL"; }
 
 out="$(supabase test db --local --workdir "$PROJ" 2>&1)"; rc=$?
 printf '\n--- supabase test db (exit %s)\n%s\n' "$rc" "$out" >> "$LOG"
 printf '%s\n' "$out" | grep -E '\.sql|^Files=|^Result:' | tee -a "$RESULTS"
 [ $rc -eq 0 ] && printf '%s' "$out" | grep -q 'Result: PASS' \
-  && record PASS "B1 pgTAP suite (supabase test db)" || record FAIL "B1 pgTAP suite (exit $rc)"
+  && record PASS "B1 pgTAP suite of $PIN (supabase test db)" || record FAIL "B1 pgTAP suite (exit $rc)"
 
 helpers >> "$LOG" 2>&1 || die "could not create the m4test helpers"
 

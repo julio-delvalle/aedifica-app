@@ -1,4 +1,4 @@
-// Offline tests for the aedifica/13 request (M4): the contract verified on
+// Offline tests for the aedifica/14 request (M4): the contract verified on
 // Roboflow's serverless API, and how HTTP errors, network failures,
 // timeouts and unreadable answers are reported. No real request is made.
 
@@ -20,7 +20,7 @@ final jpegBytes = Uint8List.fromList(
     [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x0D, 0x0A, 0x2D, 0x2D, 0xFF, 0xD9]);
 
 String fixtureText(String name) =>
-    File('test/fixtures/roboflow_aedifica13/$name.json').readAsStringSync();
+    File('test/fixtures/roboflow_aedifica14/$name.json').readAsStringSync();
 
 Matcher throwsRequestFailure(DetectorRequestFailure failure, {int? status}) =>
     throwsA(isA<DetectorRequestException>()
@@ -29,12 +29,12 @@ Matcher throwsRequestFailure(DetectorRequestFailure failure, {int? status}) =>
 
 void main() {
   group('request contract', () {
-    test('targets aedifica/13 on the serverless API without the key in the URL',
+    test('targets aedifica/14 on the serverless API without the key in the URL',
         () {
       final uri = detectorRequestUri();
       expect(uri.scheme, 'https');
       expect(uri.host, 'serverless.roboflow.com');
-      expect(uri.path, '/aedifica/13');
+      expect(uri.path, '/aedifica/14');
       expect(uri.queryParameters, {
         // 0–1 scale on this API: 0.5, not 50.
         'confidence': '0.5',
@@ -95,14 +95,14 @@ void main() {
       late http.Request sent;
       final client = MockClient((request) async {
         sent = request;
-        return http.Response(fixtureText('IMG_0893_3040'), 200,
+        return http.Response(fixtureText('val_3040_61_three_classes'), 200,
             headers: {'content-type': 'application/json'});
       });
 
       final json = await requestDetection(
           client: client, apiKey: testKey, imageBytes: jpegBytes);
 
-      expect(json, jsonDecode(fixtureText('IMG_0893_3040')));
+      expect(json, jsonDecode(fixtureText('val_3040_61_three_classes')));
       expect(sent.url, detectorRequestUri());
       expect(sent.headers['Authorization'], 'Bearer $testKey');
       // The image bytes reach the wire unchanged, as one contiguous run.

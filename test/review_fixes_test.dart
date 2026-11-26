@@ -158,9 +158,9 @@ void main() {
       final file = File('${dir.path}/photo.png');
       await file.writeAsBytes(img.encodePng(img.Image(width: 8, height: 8)));
       photoPath = file.path;
-      // A real aedifica/13 answer: one 3003.
+      // A real aedifica/14 answer: one 3003.
       detectorAnswer = jsonDecode(
-          File('test/fixtures/roboflow_aedifica13/IMG_0885_3003.json')
+          File('test/fixtures/roboflow_aedifica14/IMG_0885_3003.json')
               .readAsStringSync()) as Map<String, Object?>;
     });
 
