@@ -27,6 +27,7 @@ supabase/
   tests/       pgTAP (`*.sql`) y scripts de transición en stacks aislados (`*.sh`)
 test/          pruebas de Flutter, sin red; fixtures reales en test/fixtures
 docs/          arquitectura, bitácora y registros de despliegue
+hardware/      clasificador físico (ESP32-CAM + servo), separado de Flutter; ver hardware/README.md
 ```
 
 - **Backend:** Supabase con PostgreSQL, Auth y Storage.

@@ -1,0 +1,23 @@
+# Wi-Fi credentials: copy firmware/CameraWebServer_GT/secrets.example.h to secrets.h
+secrets.h
+# Firmware binaries embed the Wi-Fi credentials
+*.bin
+*.elf
+*.map
+build/
+build*/
+# Run output: captures, Roboflow responses and logs (kept outside Git)
+evidence/
+captures/
+*.jpg
+*.log
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+# Model weights and datasets never live here
+*.pt
+*.onnx
+*.zip
+.DS_Store
