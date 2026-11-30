@@ -1,4 +1,4 @@
-# Resumen de pruebas de la demo del clasificador (26 y 28 de noviembre de 2026)
+# Resumen de pruebas de la demo del clasificador (26, 28 y 29 de noviembre de 2026)
 
 **Fuentes:**
 - `cycles.tsv` y respuestas `*.result.json` en `~/Desktop/TESIS/aedifica-hardware/evidence/led_loop/`. Quedan solo en el origen.
@@ -35,6 +35,21 @@ Todas las respuestas guardadas las sirvió `jdelvallegalileo/aedifica-14-yolo26l
   - el 26-11 se desconectó dos veces;
   - el 28-11 entró en un ciclo de reinicios por caída de tensión con la alimentación del hub, que se resolvió cambiando de puerto;
   - después se observaron 16 minutos seguidos sin reinicios (`X-Timestamp`).
+
+## Flujo completo con la V (29-11, informado por Julio)
+
+- **Qué se probó:** la V de alimentación junto con la banda, la captura y clasificación, el servo y los vasos.
+- **La V:**
+  - va suspendida de cuatro postes con cordón de algodón;
+  - la altura y la inclinación se ajustan con tornillos;
+  - el vibrador funciona de forma continua, sin temporización, y se alimenta del mismo circuito que la banda.
+- **Resultado observado:** después de ajustar la inclinación, Julio observó **cerca de un 90 % de éxito**.
+  - **No hubo conteo formal.** No es una exactitud medida y no se debe reportar como tal.
+  - De esta prueba no se guardó un registro de qué pieza se puso ni en qué vaso cayó.
+- **Observaciones:**
+  - la separación depende de la inclinación y de cuántas piezas tiene cargadas la V;
+  - no garantiza que caiga una pieza por vez.
+- **Sigue pendiente:** la integración con el inventario físico y el rechazo de piezas Unknown.
 
 ## Pendiente para tener una cifra reportable
 
