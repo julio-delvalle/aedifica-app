@@ -2,7 +2,7 @@
 
 Componente separado de la app Flutter. Contiene el firmware de la placa GT y las herramientas de la demo:
 
-**foto → aedifica/14 → servo → vaso**
+**V de alimentación → banda → foto → aedifica/14 → servo → vaso**
 
 No forma parte de la compilación de Flutter.
 
@@ -69,6 +69,12 @@ Los pesos del modelo y los datasets están en Google Drive (`TESIS_Galileo/ML/Da
   - el cable naranja (señal) va a GPIO14;
   - el cable blanco une la tierra de la placa con el negativo de la fuente (tierra común).
 - **Banda:** driver TB6612FNG con dos pilas AA. **Se enciende y se apaga a mano.** No está conectada a la ESP32 y ningún programa la controla.
+- **V de alimentación (desde el 2026-11-29):**
+  - una V suspendida de cuatro postes con cordón de algodón;
+  - la altura y la inclinación se ajustan con tornillos;
+  - un vibrador que funciona de forma continua, sin temporización automática;
+  - el vibrador se alimenta del mismo circuito que la banda;
+  - igual que la banda, no está conectada a la ESP32 y ningún programa la controla.
 - **Iluminación y fondo:** los del arco, sin control por software. El LED blanco de la placa (`/led`) lo prende `led_loop.py` durante cada captura (duty 8).
 - **Red:** la placa se conecta al hotspot del teléfono, que tiene que estar en 2.4 GHz. La IP la asigna el hotspot (DHCP); el 26 y el 28-11 fue `10.205.142.231`.
 
@@ -82,7 +88,7 @@ Los pesos del modelo y los datasets están en Google Drive (`TESIS_Galileo/ML/Da
    - no tiene que haber manos ni cables en la toma.
 5. Encendé la fuente del servo y mandá `curl -sS -m 5 "http://<ip>/servo?angle=90"`.
 6. Colocá los vasos. Para levantar el tubo, usá `servo?angle=160` y volvé a 90.
-7. Encendé la banda a mano.
+7. Encendé a mano la banda y el vibrador de la V, que van en el mismo circuito.
 
 ## Comando de la demo
 
@@ -124,7 +130,7 @@ Con `--swap 1`, un ciclo dura unos 2.7 s; con `--swap 5`, unos 6.9 s.
 
 - **Ctrl+C:** apaga el LED y no manda ninguna orden al servo, que queda donde estaba.
 - **Errores:** ante cualquier error de red, HTTP, contrato del detector o timeout, el programa se detiene solo sin reintentar, intenta apagar el LED e informa el motivo.
-- **Después:** apagá la banda a mano y luego la fuente del servo.
+- **Después:** apagá a mano la banda y el vibrador, y luego la fuente del servo.
 
 ## Recuperación
 
@@ -158,12 +164,16 @@ $ESPTOOL --chip esp32 --port /dev/cu.usbserial-XXXX --baud 115200 --before no-re
 
 ## Limitaciones declaradas
 
-- **Alimentación manual:** las piezas se ponen a mano, de a una, sobre la banda en movimiento. **La V de alimentación todavía no está construida.**
-- **Sin integración con el inventario:**
+- **Alimentación por V, sin control:**
+  - el vibrador se enciende a mano y vibra sin parar; ningún programa decide cuándo la V suelta una pieza;
+  - la separación de las piezas depende de la inclinación de la V y de cuántas piezas tiene cargadas;
+  - **no garantiza una pieza por vez:** pueden caer dos juntas o muy seguidas.
+- **Flujo completo probado, sin aciertos medidos:** el 29-11 Julio probó la V con la banda, la captura y clasificación, el servo y los vasos. Después de ajustar la inclinación observó cerca de un 90 % de éxito. **No hubo conteo formal y no es una exactitud medida.**
+- **Sin integración con el inventario (pendiente):**
   - el clasificador no escribe en Supabase y no identifica usuario ni ciclo;
   - una pieza clasificada no queda registrada en ninguna parte, fuera de la evidencia local;
   - en la app, el inventario solo se alimenta con escaneos de cámara o galería (`create_scan` acepta `camera` y `gallery`).
-- **No existe la clase Unknown:**
+- **No existe la clase Unknown (rechazo pendiente):**
   - una pieza no soportada da "sin detección" o se fuerza a una de las tres clases;
   - si la respuesta trae una clase que no es una de las tres, el ciclo se detiene por error de contrato.
 - **Sin detección, el servo no se mueve** y la pieza cae en el último vaso usado. El 28-11, varias fotos sin detección estaban vacías: la pieza cruzó la toma entre dos fotos.
@@ -177,7 +187,7 @@ $ESPTOOL --chip esp32 --port /dev/cu.usbserial-XXXX --baud 115200 --before no-re
 
 | Documento | Para qué |
 |---|---|
-| `docs/2026-11-29_resumen_pruebas_demo.md` | Corridas de la demo (ciclos, no piezas) |
+| `docs/2026-11-29_resumen_pruebas_demo.md` | Corridas de la demo (ciclos, no piezas) y prueba del flujo completo con la V |
 | `docs/2026-11-28_servo_60_90_120.md` | Cambio de ángulos, archivos y cómo volver a 45/90/130 |
 | `docs/2026-11-26_detector_aedifica14_en_GT.md` | Paso de /13 a /14 y resultado de equivalencia |
 | `docs/2026-11-19_handoff_placa_HN_a_prueba_GT.md` | Handoff de la placa GT: hardware, comandos y reglas de credenciales |
